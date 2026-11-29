@@ -983,9 +983,13 @@ function createTanasServer(dataDir = DATA_DIR) {
         return res.end('Not Found');
       }
       const ext = path.extname(filePath).toLowerCase();
+      const isDynamicAsset = ext === '.html' || ext === '.js' || ext === '.css';
       res.writeHead(200, {
         'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': isDynamicAsset
+          ? 'no-store, no-cache, must-revalidate, max-age=0'
+          : 'public, max-age=3600',
+        ...(isDynamicAsset ? { Pragma: 'no-cache', Expires: '0' } : {}),
         'X-Content-Type-Options': 'nosniff'
       });
       fs.createReadStream(filePath).pipe(res);

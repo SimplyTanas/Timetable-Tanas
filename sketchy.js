@@ -662,7 +662,9 @@
     lock: { name: 'Ổ Khóa Bảo Mật', cat: 'work', desc: 'Đăng nhập, riêng tư' },
     logout: { name: 'Đăng Xuất', cat: 'work', desc: 'Thoát phiên làm việc' },
     cloud: { name: 'Đám Mây Đồng Bộ', cat: 'work', desc: 'Lưu trực tuyến lên server' },
-    history: { name: 'Xem Lại Quá Khứ', cat: 'work', desc: 'Lịch sử ngày, tuần, tháng' }
+    history: { name: 'Xem Lại Quá Khứ', cat: 'work', desc: 'Lịch sử ngày, tuần, tháng' },
+    'chevron-left': { name: 'Mũi Tên Trái', cat: 'work', desc: 'Lùi ngày, tuần, tháng' },
+    'chevron-right': { name: 'Mũi Tên Phải', cat: 'work', desc: 'Tiến ngày, tuần, tháng' }
   };
 
   // Export catalog for "Sketchy Vẽ Tay" tab in Icon Picker modal

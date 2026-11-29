@@ -1275,9 +1275,14 @@ function updateCalendarNavUI() {
   const btnToday = document.getElementById('btn-nav-today');
   if (btnToday) {
     const isCurrent = relInfo.rel === 'current';
-    btnToday.classList.toggle('opacity-55', isCurrent);
+    btnToday.classList.toggle('opacity-75', isCurrent);
     btnToday.classList.toggle('bg-emerald-200', !isCurrent);
-    btnToday.classList.toggle('bg-stone-100', isCurrent);
+    btnToday.classList.toggle('hover:bg-emerald-300', !isCurrent);
+    btnToday.classList.toggle('bg-emerald-100', isCurrent);
+    btnToday.classList.toggle('dark:bg-stone-800', isCurrent);
+    btnToday.classList.toggle('text-stone-900', !isCurrent);
+    btnToday.classList.toggle('text-emerald-900', isCurrent);
+    btnToday.classList.toggle('dark:text-emerald-200', isCurrent);
   }
 
   const layoutGroup = document.getElementById('layout-toggle-group');
@@ -2552,12 +2557,22 @@ function setupEventListeners() {
   document.getElementById('btn-nav-today')?.addEventListener('click', jumpToToday);
   document.getElementById('btn-history-back-now')?.addEventListener('click', jumpToToday);
 
+  const pickerTrigger = document.getElementById('calendar-picker-trigger');
   const jumpDateEl = document.getElementById('input-jump-date');
   const jumpMonthEl = document.getElementById('input-jump-month');
   [jumpDateEl, jumpMonthEl].forEach(el => {
     el?.addEventListener('click', () => {
       try { el.showPicker?.(); } catch (_) {}
     });
+  });
+  pickerTrigger?.addEventListener('click', (e) => {
+    if (e.target === jumpDateEl || e.target === jumpMonthEl) return;
+    const activeInput = (state.viewMode === 'month' && jumpMonthEl) ? jumpMonthEl : jumpDateEl;
+    if (!activeInput) return;
+    try {
+      activeInput.focus();
+      activeInput.showPicker?.();
+    } catch (_) {}
   });
   jumpDateEl?.addEventListener('change', (e) => {
     if (e.target.value) jumpToDate(e.target.value);
