@@ -222,24 +222,133 @@ const TEMPLATES = {
   }
 };
 
+// --- Calendar & Local Date Utilities ---
+const WEEKDAY_NAMES_VN = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+const WEEKDAY_SHORT_VN = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+function getLocalDateStr(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isValidDateStr(dateStr) {
+  return typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr);
+}
+
+function parseLocalDateStr(dateStr) {
+  if (!isValidDateStr(dateStr)) return new Date();
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
+function addDays(dateStr, delta) {
+  const d = parseLocalDateStr(dateStr);
+  d.setDate(d.getDate() + delta);
+  return getLocalDateStr(d);
+}
+
+function addMonths(dateStr, delta) {
+  const d = parseLocalDateStr(dateStr);
+  const origDay = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + delta);
+  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(origDay, maxDay));
+  return getLocalDateStr(d);
+}
+
+function getWeekStartStr(dateStr = getLocalDateStr()) {
+  const d = parseLocalDateStr(dateStr);
+  const offsetFromMon = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - offsetFromMon);
+  return getLocalDateStr(d);
+}
+
+function getWeekDates(weekStartStr) {
+  const start = getWeekStartStr(weekStartStr);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+}
+
+function getMonthGridDates(year, monthIdx) {
+  const firstStr = `${year}-${String(monthIdx + 1).padStart(2, '0')}-01`;
+  const monthPrefix = firstStr.slice(0, 7);
+  const gridStart = getWeekStartStr(firstStr);
+  const lastDay = new Date(year, monthIdx + 1, 0);
+  const gridEnd = addDays(getWeekStartStr(getLocalDateStr(lastDay)), 6);
+  const cells = [];
+  let cursor = gridStart;
+  while (cursor <= gridEnd && cells.length < 42) {
+    const dt = parseLocalDateStr(cursor);
+    cells.push({
+      dateStr: cursor,
+      dayNum: dt.getDate(),
+      dayOfWeek: dt.getDay(),
+      inMonth: cursor.slice(0, 7) === monthPrefix
+    });
+    cursor = addDays(cursor, 1);
+  }
+  return cells;
+}
+
+function formatShortDateVN(dateStr, includeYear = false) {
+  if (!isValidDateStr(dateStr)) return '';
+  const [y, m, d] = dateStr.split('-');
+  return includeYear ? `${d}/${m}/${y}` : `${d}/${m}`;
+}
+
+function formatFullDateVN(dateStr) {
+  if (!isValidDateStr(dateStr)) return '';
+  const dt = parseLocalDateStr(dateStr);
+  return `${WEEKDAY_NAMES_VN[dt.getDay()]}, ${formatShortDateVN(dateStr, true)}`;
+}
+
+function formatWeekRangeVN(weekStartStr) {
+  const start = getWeekStartStr(weekStartStr);
+  const end = addDays(start, 6);
+  const [sy] = start.split('-');
+  const [ey] = end.split('-');
+  if (sy === ey) {
+    return `${formatShortDateVN(start)} – ${formatShortDateVN(end, true)}`;
+  }
+  return `${formatShortDateVN(start, true)} – ${formatShortDateVN(end, true)}`;
+}
+
+function formatMonthYearVN(dateStr) {
+  const dt = parseLocalDateStr(dateStr);
+  return `Tháng ${dt.getMonth() + 1} / ${dt.getFullYear()}`;
+}
+
+function diffDaysBetween(fromStr, toStr) {
+  const a = parseLocalDateStr(fromStr).getTime();
+  const b = parseLocalDateStr(toStr).getTime();
+  return Math.round((b - a) / 86400000);
+}
+
 // --- Application State ---
 let state = {
   boards: [],
   tasks: [],
+  history: { version: 1 },
+  viewMode: 'week',      // 'day' | 'week' | 'month' — default on open is always 'week'
+  cursorDate: getLocalDateStr(),
   layout: 'columns',     // 'columns', 'grid'
   filterStatus: 'all',   // 'all', 'pending', 'completed'
   searchQuery: '',
   activeMobileBoardId: null,
-  draggedTaskId: null
+  draggedTaskId: null,
+  dragSourceDateStr: null
 };
 
 function isMobileViewport() {
   return window.innerWidth < 768;
 }
 
-function findTodayBoardId() {
-  const todayBoard = state.boards.find(b => isBoardMatchingDay(b.title));
-  return todayBoard?.id || state.boards[0]?.id || null;
+function findTodayBoardId(dateStr = state.cursorDate || getLocalDateStr()) {
+  const targetDay = parseLocalDateStr(dateStr).getDay();
+  const matchedBoard = state.boards.find(b => isBoardMatchingDay(b.title, targetDay));
+  return matchedBoard?.id || state.boards[0]?.id || null;
 }
 
 function syncMobileStickyOffset() {
@@ -263,6 +372,7 @@ let posterConfig = {
 const LS_KEYS = {
   BOARDS: 'schedule_app_boards_cute_v2',
   TASKS: 'schedule_app_tasks_cute_v2',
+  HISTORY: 'schedule_app_history_v1',
   THEME: 'schedule_app_theme_cute_v2',
   MODE: 'schedule_app_mode_cute_v2',
   LAYOUT: 'schedule_app_layout_v1',
@@ -293,11 +403,28 @@ function isBoardMatchingDay(boardTitle, dayIdx = new Date().getDay()) {
   return getTodayAliases(dayIdx).some(alias => lower.includes(alias));
 }
 
+function getBoardDayIndex(board) {
+  if (!board || !board.title) return null;
+  for (let d = 0; d < DAY_ALIASES.length; d++) {
+    if (isBoardMatchingDay(board.title, d)) return d;
+  }
+  return null;
+}
+
+function getDateForBoardInWeek(board, weekDates) {
+  const dayIdx = getBoardDayIndex(board);
+  if (dayIdx === null || !Array.isArray(weekDates) || weekDates.length < 7) return null;
+  return weekDates[(dayIdx + 6) % 7] || null;
+}
+
+function findBoardForDate(dateStr) {
+  if (!isValidDateStr(dateStr)) return state.boards[0] || null;
+  const dayIdx = parseLocalDateStr(dateStr).getDay();
+  return state.boards.find(b => getBoardDayIndex(b) === dayIdx) || state.boards[0] || null;
+}
+
 function hasAnyDayNamedBoard() {
-  return state.boards.some(b => {
-    const lower = (b.title || '').toLowerCase();
-    return DAY_ALIASES.some(group => group.some(alias => lower.includes(alias)));
-  });
+  return state.boards.some(b => getBoardDayIndex(b) !== null);
 }
 
 function getCurrentHHMM() {
@@ -305,8 +432,9 @@ function getCurrentHHMM() {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 }
 
-function isTaskLiveNow(task, board) {
+function isTaskLiveNow(task, board, dateStr = getLocalDateStr()) {
   if (!task || task.completed || !task.startTime || !task.endTime) return false;
+  if (dateStr !== getLocalDateStr()) return false;
   if (hasAnyDayNamedBoard() && board && !isBoardMatchingDay(board.title)) return false;
   const nowStr = getCurrentHHMM();
   return nowStr >= task.startTime && nowStr <= task.endTime;
@@ -529,6 +657,7 @@ function handleIncomingUrlSync() {
     if (payload && Array.isArray(payload.boards) && Array.isArray(payload.tasks)) {
       localStorage.setItem(LS_KEYS.BOARDS, JSON.stringify(payload.boards));
       localStorage.setItem(LS_KEYS.TASKS, JSON.stringify(payload.tasks));
+      if (payload.history) localStorage.setItem(LS_KEYS.HISTORY, JSON.stringify(payload.history));
       if (payload.mode) localStorage.setItem(LS_KEYS.MODE, payload.mode);
       if (payload.theme) localStorage.setItem(LS_KEYS.THEME, payload.theme);
       if (payload.streak) localStorage.setItem(LS_KEYS.STREAK, JSON.stringify(payload.streak));
@@ -549,6 +678,7 @@ function persistToLocalDiskImmediate() {
   const payload = {
     boards: state.boards,
     tasks: state.tasks,
+    history: state.history,
     deviceMode: isMobileViewport() ? 'mobile' : 'desktop',
     theme: localStorage.getItem(LS_KEYS.THEME) || 'light',
     streak: (() => {
@@ -622,6 +752,7 @@ function setupMigrationBanner() {
       const payload = {
         boards: state.boards,
         tasks: state.tasks,
+        history: state.history,
         mode: isMobileViewport() ? 'mobile' : 'desktop',
         theme: localStorage.getItem(LS_KEYS.THEME) || 'light',
         streak: (() => { try { return JSON.parse(localStorage.getItem(LS_KEYS.STREAK) || 'null'); } catch (_) { return null; } })(),
@@ -763,26 +894,251 @@ function cleanLegacyLabels() {
   return dirty;
 }
 
+// --- Schedule Normalization, Migration & Per-Date History Resolution ---
+function normalizeScheduleData(anchorMs = null) {
+  let dirty = cleanLegacyLabels();
+  const fallbackMs = Number(anchorMs) || Number(localStorage.getItem('schedule_last_saved_at')) || Date.now();
+  const anchorDateStr = getLocalDateStr(new Date(fallbackMs));
+  const anchorWeekDates = getWeekDates(getWeekStartStr(anchorDateStr));
+
+  if (!state.history || typeof state.history !== 'object') {
+    state.history = { version: 1 };
+    dirty = true;
+  }
+
+  state.tasks.forEach(task => {
+    if (!task || typeof task !== 'object') return;
+    if (isValidDateStr(task.date)) {
+      if (task.repeatWeekly !== false) {
+        task.repeatWeekly = false;
+        dirty = true;
+      }
+      return;
+    }
+
+    const alreadyMigrated = typeof task.repeatWeekly === 'boolean' && task.completedDates && typeof task.completedDates === 'object';
+    if (!alreadyMigrated) {
+      task.date = null;
+      task.repeatWeekly = true;
+      if (!isValidDateStr(task.effectiveFrom)) {
+        const createdMs = Number(task.createdAt) || fallbackMs;
+        task.effectiveFrom = getWeekStartStr(getLocalDateStr(new Date(createdMs)));
+      }
+      if (!task.completedDates || typeof task.completedDates !== 'object') {
+        task.completedDates = {};
+      }
+      if (!task.subtasksDoneByDate || typeof task.subtasksDoneByDate !== 'object') {
+        task.subtasksDoneByDate = {};
+      }
+      if (task.completed) {
+        const board = state.boards.find(b => b.id === task.boardId);
+        const mappedDate = getDateForBoardInWeek(board, anchorWeekDates) || anchorDateStr;
+        task.completedDates[mappedDate] = true;
+        if (Array.isArray(task.subtasks)) {
+          const doneIds = task.subtasks.filter(s => s && s.done).map(s => s.id);
+          if (doneIds.length > 0) task.subtasksDoneByDate[mappedDate] = doneIds;
+        }
+      }
+      dirty = true;
+    } else {
+      if (!task.completedDates || typeof task.completedDates !== 'object') {
+        task.completedDates = {};
+        dirty = true;
+      }
+      if (!task.subtasksDoneByDate || typeof task.subtasksDoneByDate !== 'object') {
+        task.subtasksDoneByDate = {};
+        dirty = true;
+      }
+    }
+  });
+
+  return dirty;
+}
+
+function resolveTaskForDate(task, dateStr) {
+  if (!task || !isValidDateStr(dateStr)) return null;
+
+  let viewTask = task;
+  if (Array.isArray(task.revisions) && task.revisions.length > 0) {
+    const sortedRevs = [...task.revisions].sort((a, b) => (a.untilDate || '').localeCompare(b.untilDate || ''));
+    const matchingRev = sortedRevs.find(r => r && r.untilDate && dateStr <= r.untilDate);
+    if (matchingRev) {
+      viewTask = { ...task, ...matchingRev };
+    }
+  }
+
+  if (isValidDateStr(task.date)) {
+    if (task.date !== dateStr) return null;
+    return {
+      task,
+      viewTask,
+      dateStr,
+      completed: Boolean(task.completed),
+      subtasks: Array.isArray(task.subtasks) ? task.subtasks.map(s => ({ ...s })) : []
+    };
+  }
+
+  if (task.repeatWeekly === false) return null;
+  if (isValidDateStr(task.effectiveFrom) && dateStr < task.effectiveFrom) return null;
+  if (isValidDateStr(task.endedBefore) && dateStr >= task.endedBefore) return null;
+  if (Array.isArray(task.excludedDates) && task.excludedDates.includes(dateStr)) return null;
+
+  const completed = Boolean(task.completedDates && task.completedDates[dateStr]);
+  const doneIds = new Set(
+    task.subtasksDoneByDate && Array.isArray(task.subtasksDoneByDate[dateStr])
+      ? task.subtasksDoneByDate[dateStr]
+      : []
+  );
+  const baseSubs = Array.isArray(viewTask.subtasks) ? viewTask.subtasks : (Array.isArray(task.subtasks) ? task.subtasks : []);
+  const subtasks = baseSubs.map(s => ({ ...s, done: doneIds.has(s.id) }));
+
+  return {
+    task,
+    viewTask,
+    dateStr,
+    completed,
+    subtasks
+  };
+}
+
+function filterResolvedItems(items) {
+  let out = items;
+  if (state.searchQuery.trim()) {
+    const q = state.searchQuery.toLowerCase();
+    out = out.filter(({ viewTask }) =>
+      (viewTask.title || '').toLowerCase().includes(q) ||
+      (viewTask.notes && viewTask.notes.toLowerCase().includes(q)) ||
+      (viewTask.category && viewTask.category.toLowerCase().includes(q))
+    );
+  }
+  if (state.filterStatus === 'completed') {
+    out = out.filter(item => item.completed);
+  } else if (state.filterStatus === 'pending') {
+    out = out.filter(item => !item.completed);
+  }
+  return out;
+}
+
+function getTasksForDate(dateStr, opts = {}) {
+  if (!isValidDateStr(dateStr)) return [];
+  const hasDayBoards = hasAnyDayNamedBoard();
+  const targetDayIdx = parseLocalDateStr(dateStr).getDay();
+  const results = [];
+
+  for (const task of state.tasks) {
+    const resolved = resolveTaskForDate(task, dateStr);
+    if (!resolved) continue;
+    const board = state.boards.find(b => b.id === resolved.viewTask.boardId) || null;
+
+    if (!isValidDateStr(task.date)) {
+      if (!board) continue;
+      const bDay = getBoardDayIndex(board);
+      if (hasDayBoards) {
+        if (bDay !== targetDayIdx) continue;
+      }
+    }
+    results.push({ ...resolved, board });
+  }
+
+  results.sort((a, b) => (a.viewTask.startTime || '').localeCompare(b.viewTask.startTime || ''));
+  return opts.applyFilters ? filterResolvedItems(results) : results;
+}
+
+function getTasksForBoardInWeek(board, weekDates, opts = {}) {
+  const boardDateStr = getDateForBoardInWeek(board, weekDates);
+  const results = [];
+
+  if (boardDateStr) {
+    for (const task of state.tasks) {
+      const resolved = resolveTaskForDate(task, boardDateStr);
+      if (!resolved || resolved.viewTask.boardId !== board.id) continue;
+      results.push({ ...resolved, board, showDateBadge: false });
+    }
+  } else {
+    const weekStart = weekDates[0];
+    const weekEnd = weekDates[6];
+    const fallbackDate = (state.cursorDate >= weekStart && state.cursorDate <= weekEnd)
+      ? state.cursorDate
+      : weekStart;
+
+    for (const task of state.tasks) {
+      if (isValidDateStr(task.date)) {
+        if (task.date < weekStart || task.date > weekEnd) continue;
+        const resolved = resolveTaskForDate(task, task.date);
+        if (!resolved || resolved.viewTask.boardId !== board.id) continue;
+        results.push({ ...resolved, board, showDateBadge: true });
+      } else {
+        const resolved = resolveTaskForDate(task, fallbackDate);
+        if (!resolved || resolved.viewTask.boardId !== board.id) continue;
+        results.push({ ...resolved, board, showDateBadge: false });
+      }
+    }
+  }
+
+  results.sort((a, b) => {
+    if (a.dateStr !== b.dateStr) return a.dateStr.localeCompare(b.dateStr);
+    return (a.viewTask.startTime || '').localeCompare(b.viewTask.startTime || '');
+  });
+  return opts.applyFilters ? filterResolvedItems(results) : results;
+}
+
+function getActivePeriodItems() {
+  const cursor = state.cursorDate || getLocalDateStr();
+  if (state.viewMode === 'day') {
+    return getTasksForDate(cursor);
+  }
+  if (state.viewMode === 'month') {
+    const dt = parseLocalDateStr(cursor);
+    const year = dt.getFullYear();
+    const monthIdx = dt.getMonth();
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const all = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dStr = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      all.push(...getTasksForDate(dStr));
+    }
+    return all;
+  }
+  const weekDates = getWeekDates(getWeekStartStr(cursor));
+  const seen = [];
+  for (const board of state.boards) {
+    seen.push(...getTasksForBoardInWeek(board, weekDates));
+  }
+  return seen;
+}
+
 function loadData() {
   const savedBoards = localStorage.getItem(LS_KEYS.BOARDS);
   const savedTasks = localStorage.getItem(LS_KEYS.TASKS);
+  const savedHistory = localStorage.getItem(LS_KEYS.HISTORY);
   const savedLayout = localStorage.getItem(LS_KEYS.LAYOUT);
 
   state.boards = savedBoards ? JSON.parse(savedBoards) : JSON.parse(JSON.stringify(DEFAULT_BOARDS));
   state.tasks = savedTasks ? JSON.parse(savedTasks) : JSON.parse(JSON.stringify(DEFAULT_TASKS));
+  try {
+    state.history = savedHistory ? JSON.parse(savedHistory) : { version: 1 };
+  } catch (_) {
+    state.history = { version: 1 };
+  }
 
-  if (cleanLegacyLabels()) {
+  // Always start in Week view at today's week on entry ("mặc định vô là tuần")
+  state.viewMode = 'week';
+  state.cursorDate = getLocalDateStr();
+
+  if (normalizeScheduleData()) {
     localStorage.setItem(LS_KEYS.BOARDS, JSON.stringify(state.boards));
     localStorage.setItem(LS_KEYS.TASKS, JSON.stringify(state.tasks));
+    localStorage.setItem(LS_KEYS.HISTORY, JSON.stringify(state.history));
   }
 
   if (savedLayout === 'grid' || savedLayout === 'columns') state.layout = savedLayout;
-  state.activeMobileBoardId = findTodayBoardId();
+  state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
 }
 
 function saveData() {
   localStorage.setItem(LS_KEYS.BOARDS, JSON.stringify(state.boards));
   localStorage.setItem(LS_KEYS.TASKS, JSON.stringify(state.tasks));
+  localStorage.setItem(LS_KEYS.HISTORY, JSON.stringify(state.history || { version: 1 }));
   localStorage.setItem(LS_KEYS.MODE, isMobileViewport() ? 'mobile' : 'desktop');
   localStorage.setItem(LS_KEYS.LAYOUT, state.layout);
   localStorage.setItem('schedule_last_saved_at', String(Date.now()));
@@ -815,8 +1171,174 @@ function applyLayoutUI(layout = state.layout) {
   setBtn(btnGrid, state.layout === 'grid');
 }
 
+// --- Calendar View Mode & Period Navigation ---
+function getPeriodRelationInfo() {
+  const todayStr = getLocalDateStr();
+  const cursor = state.cursorDate || todayStr;
+
+  if (state.viewMode === 'day') {
+    const diff = diffDaysBetween(todayStr, cursor);
+    if (diff === 0) return { rel: 'current', label: 'Hôm nay', historyMsg: '' };
+    if (diff === -1) return { rel: 'past', label: 'Quá khứ · Hôm qua', historyMsg: `Đang xem lịch sử ngày ${formatFullDateVN(cursor)} (Hôm qua).` };
+    if (diff < -1) return { rel: 'past', label: `Quá khứ · ${Math.abs(diff)} ngày trước`, historyMsg: `Đang xem lịch sử ngày ${formatFullDateVN(cursor)} (${Math.abs(diff)} ngày trước).` };
+    if (diff === 1) return { rel: 'future', label: 'Ngày mai', historyMsg: '' };
+    return { rel: 'future', label: `Sau ${diff} ngày`, historyMsg: '' };
+  }
+
+  if (state.viewMode === 'month') {
+    const todayYm = todayStr.slice(0, 7);
+    const cursorYm = cursor.slice(0, 7);
+    const [ty, tm] = todayYm.split('-').map(Number);
+    const [cy, cm] = cursorYm.split('-').map(Number);
+    const diffMonths = (cy - ty) * 12 + (cm - tm);
+    if (diffMonths === 0) return { rel: 'current', label: 'Tháng này', historyMsg: '' };
+    if (diffMonths === -1) return { rel: 'past', label: 'Quá khứ · Tháng trước', historyMsg: `Đang xem lịch sử ${formatMonthYearVN(cursor)} (Tháng trước).` };
+    if (diffMonths < -1) return { rel: 'past', label: `Quá khứ · ${Math.abs(diffMonths)} tháng trước`, historyMsg: `Đang xem lịch sử ${formatMonthYearVN(cursor)} (${Math.abs(diffMonths)} tháng trước).` };
+    if (diffMonths === 1) return { rel: 'future', label: 'Tháng sau', historyMsg: '' };
+    return { rel: 'future', label: `Sau ${diffMonths} tháng`, historyMsg: '' };
+  }
+
+  // Week mode
+  const todayWeek = getWeekStartStr(todayStr);
+  const cursorWeek = getWeekStartStr(cursor);
+  const diffWeeks = Math.round(diffDaysBetween(todayWeek, cursorWeek) / 7);
+  if (diffWeeks === 0) return { rel: 'current', label: 'Tuần này', historyMsg: '' };
+  if (diffWeeks === -1) return { rel: 'past', label: 'Quá khứ · Tuần trước', historyMsg: `Đang xem lịch sử Tuần ${formatWeekRangeVN(cursorWeek)} (Tuần trước).` };
+  if (diffWeeks < -1) return { rel: 'past', label: `Quá khứ · ${Math.abs(diffWeeks)} tuần trước`, historyMsg: `Đang xem lịch sử Tuần ${formatWeekRangeVN(cursorWeek)} (${Math.abs(diffWeeks)} tuần trước).` };
+  if (diffWeeks === 1) return { rel: 'future', label: 'Tuần sau', historyMsg: '' };
+  return { rel: 'future', label: `Sau ${diffWeeks} tuần`, historyMsg: '' };
+}
+
+function updateCalendarNavUI() {
+  const mode = state.viewMode || 'week';
+  const cursor = state.cursorDate || getLocalDateStr();
+
+  document.querySelectorAll('.btn-view-mode').forEach(btn => {
+    const isActive = btn.getAttribute('data-view-mode') === mode;
+    btn.classList.toggle('bg-pink-300', isActive);
+    btn.classList.toggle('text-stone-900', isActive);
+    btn.classList.toggle('font-black', isActive);
+    btn.classList.toggle('border', isActive);
+    btn.classList.toggle('border-stone-800', isActive);
+    btn.classList.toggle('shadow-[1.5px_1.5px_0px_#292524]', isActive);
+    btn.classList.toggle('text-stone-600', !isActive);
+    btn.classList.toggle('dark:text-stone-300', !isActive);
+    btn.classList.toggle('font-bold', !isActive);
+  });
+
+  const periodLabelEl = document.getElementById('calendar-period-label');
+  if (periodLabelEl) {
+    if (mode === 'day') periodLabelEl.textContent = formatFullDateVN(cursor);
+    else if (mode === 'month') periodLabelEl.textContent = formatMonthYearVN(cursor);
+    else periodLabelEl.textContent = `Tuần ${formatWeekRangeVN(getWeekStartStr(cursor))}`;
+  }
+
+  const relInfo = getPeriodRelationInfo();
+  const relBadge = document.getElementById('calendar-relative-badge');
+  if (relBadge) {
+    relBadge.textContent = relInfo.label;
+    relBadge.className = 'hidden min-[420px]:inline-flex text-[10px] font-black px-1.5 py-0.5 rounded-full border border-stone-800 flex-shrink-0';
+    if (relInfo.rel === 'past') {
+      relBadge.classList.add('bg-amber-200', 'text-amber-950');
+    } else if (relInfo.rel === 'future') {
+      relBadge.classList.add('bg-sky-200', 'text-sky-950');
+    } else {
+      relBadge.classList.add('bg-emerald-200', 'text-emerald-950');
+    }
+  }
+
+  const historyBanner = document.getElementById('calendar-history-banner');
+  const historyText = document.getElementById('calendar-history-text');
+  if (historyBanner && historyText) {
+    if (relInfo.rel === 'past' && relInfo.historyMsg) {
+      historyText.textContent = relInfo.historyMsg;
+      historyBanner.classList.remove('hidden');
+    } else {
+      historyBanner.classList.add('hidden');
+    }
+  }
+
+  const jumpDate = document.getElementById('input-jump-date');
+  const jumpMonth = document.getElementById('input-jump-month');
+  if (jumpDate && jumpMonth) {
+    if (mode === 'month') {
+      jumpDate.classList.add('hidden');
+      jumpMonth.classList.remove('hidden');
+      jumpMonth.value = cursor.slice(0, 7);
+    } else {
+      jumpMonth.classList.add('hidden');
+      jumpDate.classList.remove('hidden');
+      jumpDate.value = cursor;
+    }
+  }
+
+  const btnToday = document.getElementById('btn-nav-today');
+  if (btnToday) {
+    const isCurrent = relInfo.rel === 'current';
+    btnToday.classList.toggle('opacity-55', isCurrent);
+    btnToday.classList.toggle('bg-emerald-200', !isCurrent);
+    btnToday.classList.toggle('bg-stone-100', isCurrent);
+  }
+
+  const layoutGroup = document.getElementById('layout-toggle-group');
+  if (layoutGroup) {
+    layoutGroup.classList.toggle('hidden', mode === 'month');
+  }
+}
+
+function setViewMode(mode, targetDateStr = null) {
+  if (!['day', 'week', 'month'].includes(mode)) return;
+  const todayStr = getLocalDateStr();
+  state.viewMode = mode;
+  if (isValidDateStr(targetDateStr)) {
+    state.cursorDate = targetDateStr;
+  } else if (mode === 'day') {
+    const curWeek = getWeekStartStr(state.cursorDate);
+    if (curWeek === getWeekStartStr(todayStr)) {
+      state.cursorDate = todayStr;
+    }
+  }
+  state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  renderAll();
+}
+
+function navigatePeriod(delta) {
+  const cur = state.cursorDate || getLocalDateStr();
+  if (state.viewMode === 'day') {
+    state.cursorDate = addDays(cur, delta);
+  } else if (state.viewMode === 'month') {
+    state.cursorDate = addMonths(cur, delta);
+  } else {
+    state.cursorDate = addDays(cur, delta * 7);
+  }
+  state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  renderAll();
+}
+
+function jumpToDate(dateStr) {
+  if (!isValidDateStr(dateStr)) return;
+  state.cursorDate = dateStr;
+  state.activeMobileBoardId = findTodayBoardId(dateStr);
+  renderAll();
+}
+
+function jumpToMonth(ymStr) {
+  if (typeof ymStr !== 'string' || !/^\d{4}-\d{2}$/.test(ymStr)) return;
+  const todayStr = getLocalDateStr();
+  state.cursorDate = todayStr.startsWith(ymStr) ? todayStr : `${ymStr}-01`;
+  state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  renderAll();
+}
+
+function jumpToToday() {
+  state.cursorDate = getLocalDateStr();
+  state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  renderAll();
+}
+
 // --- DOM Rendering ---
 function renderAll() {
+  updateCalendarNavUI();
   renderMobileTabs();
   renderBoards();
   renderStats();
@@ -829,7 +1351,7 @@ function renderMobileTabs() {
   const container = document.getElementById('mobile-tabs-container');
   if (!container) return;
 
-  if (!isMobileViewport() || state.boards.length === 0) {
+  if (!isMobileViewport() || state.boards.length === 0 || state.viewMode !== 'week') {
     container.classList.add('hidden');
     return;
   }
@@ -837,13 +1359,19 @@ function renderMobileTabs() {
   container.classList.remove('hidden');
 
   if (!state.activeMobileBoardId || !state.boards.some(b => b.id === state.activeMobileBoardId)) {
-    state.activeMobileBoardId = findTodayBoardId();
+    state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
   }
+
+  const weekDates = getWeekDates(getWeekStartStr(state.cursorDate));
+  const todayStr = getLocalDateStr();
 
   container.innerHTML = state.boards.map(board => {
     const isActive = board.id === state.activeMobileBoardId;
-    const isToday = isBoardMatchingDay(board.title);
-    const taskCount = state.tasks.filter(t => t.boardId === board.id).length;
+    const boardDateStr = getDateForBoardInWeek(board, weekDates);
+    const isToday = boardDateStr ? boardDateStr === todayStr : isBoardMatchingDay(board.title);
+    const taskCount = getTasksForBoardInWeek(board, weekDates).length;
+    const shortDate = boardDateStr ? formatShortDateVN(boardDateStr) : '';
+
     return `
       <button 
         type="button"
@@ -856,7 +1384,7 @@ function renderMobileTabs() {
         }"
       >
         <span class="w-2.5 h-2.5 rounded-full border border-stone-800 flex-shrink-0" style="background-color: ${board.color}"></span>
-        <span>${escapeHtml(board.title)}</span>
+        <span>${escapeHtml(board.title)}${shortDate ? ` · ${shortDate}` : ''}</span>
         ${isToday ? '<span class="w-1.5 h-1.5 rounded-full bg-rose-600 flex-shrink-0" title="Hôm nay"></span>' : ''}
         <span class="text-[10px] px-1.5 py-0.2 rounded-full border border-stone-800 ${isActive ? 'bg-white text-stone-900' : 'bg-stone-200 dark:bg-stone-700'}">${taskCount}</span>
       </button>
@@ -887,7 +1415,7 @@ function setActiveMobileBoard(boardId) {
 }
 
 function stepMobileBoard(delta) {
-  if (!isMobileViewport() || state.layout === 'grid' || state.boards.length < 2) return;
+  if (!isMobileViewport() || state.viewMode !== 'week' || state.layout === 'grid' || state.boards.length < 2) return;
   const idx = state.boards.findIndex(b => b.id === state.activeMobileBoardId);
   if (idx === -1) return;
   const nextIdx = (idx + delta + state.boards.length) % state.boards.length;
@@ -900,7 +1428,7 @@ function setupMobileSwipeNavigation() {
   let touchStart = null;
 
   container.addEventListener('touchstart', (e) => {
-    if (!isMobileViewport() || state.layout === 'grid' || e.touches.length !== 1) return;
+    if (!isMobileViewport() || state.viewMode !== 'week' || state.layout === 'grid' || e.touches.length !== 1) return;
     if (e.target.closest('button, a, input, select, textarea, label')) return;
     touchStart = {
       x: e.touches[0].clientX,
@@ -910,7 +1438,7 @@ function setupMobileSwipeNavigation() {
   }, { passive: true });
 
   container.addEventListener('touchend', (e) => {
-    if (!touchStart || !isMobileViewport() || state.layout === 'grid' || e.changedTouches.length !== 1) {
+    if (!touchStart || !isMobileViewport() || state.viewMode !== 'week' || state.layout === 'grid' || e.changedTouches.length !== 1) {
       touchStart = null;
       return;
     }
@@ -926,19 +1454,16 @@ function setupMobileSwipeNavigation() {
 
 function renderBoards() {
   const container = document.getElementById('boards-container');
-  
-  if (state.layout === 'grid') {
+  if (!container) return;
+
+  container.classList.remove('view-day-mode', 'view-month-mode');
+  if (state.layout === 'grid' && state.viewMode !== 'month') {
     container.classList.add('layout-grid');
   } else {
     container.classList.remove('layout-grid');
   }
 
-  let boardsToRender = state.boards;
-  if (isMobileViewport() && state.layout !== 'grid' && state.activeMobileBoardId) {
-    boardsToRender = state.boards.filter(b => b.id === state.activeMobileBoardId);
-  }
-
-  if (state.boards.length === 0) {
+  if (state.boards.length === 0 && state.viewMode !== 'month') {
     container.innerHTML = `
       <div class="col-span-full py-16 text-center text-stone-500 dark:text-stone-400">
         <div class="mb-2 flex justify-center">${window.Sketchy ? window.Sketchy.emptyState('no-boards') : ''}</div>
@@ -950,111 +1475,368 @@ function renderBoards() {
     return;
   }
 
-  container.innerHTML = boardsToRender.map((board, index) => {
-    let boardTasks = state.tasks.filter(t => t.boardId === board.id);
+  if (state.viewMode === 'day') {
+    container.classList.add('view-day-mode');
+    renderDayView(container);
+    return;
+  }
 
-    if (state.searchQuery.trim()) {
-      const q = state.searchQuery.toLowerCase();
-      boardTasks = boardTasks.filter(t => 
-        t.title.toLowerCase().includes(q) || 
-        (t.notes && t.notes.toLowerCase().includes(q)) ||
-        (t.category && t.category.toLowerCase().includes(q))
-      );
-    }
+  if (state.viewMode === 'month') {
+    container.classList.add('view-month-mode');
+    renderMonthView(container);
+    return;
+  }
 
-    if (state.filterStatus === 'completed') {
-      boardTasks = boardTasks.filter(t => t.completed);
-    } else if (state.filterStatus === 'pending') {
-      boardTasks = boardTasks.filter(t => !t.completed);
-    }
+  renderWeekView(container);
+}
 
-    boardTasks.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
-    const completedCount = boardTasks.filter(t => t.completed).length;
+function renderBoardColumnHtml(board, items, index, opts = {}) {
+  const todayStr = getLocalDateStr();
+  const boardDateStr = opts.boardDateStr || null;
+  const isToday = boardDateStr ? boardDateStr === todayStr : isBoardMatchingDay(board.title);
+  const isPast = boardDateStr ? boardDateStr < todayStr : false;
+  const completedCount = items.filter(it => it.completed).length;
+  const tapeColor = board.tape || TAPE_CLASSES[index % TAPE_CLASSES.length];
+  const dateLabel = boardDateStr
+    ? formatShortDateVN(boardDateStr, boardDateStr.slice(0, 4) !== todayStr.slice(0, 4))
+    : '';
+  const extraClass = opts.extraClass || '';
+  const modalDateParam = boardDateStr || state.cursorDate || todayStr;
+  const emptyText = opts.emptyText || (isPast ? 'Không có công việc trong ngày này' : 'Chưa có công việc');
 
-    // Determine tape color & Today indicator
-    const tapeColor = board.tape || TAPE_CLASSES[index % TAPE_CLASSES.length];
-    const isToday = isBoardMatchingDay(board.title);
+  return `
+    <div class="board-column sketch-box ${isToday ? 'is-today-board' : ''} ${isPast ? 'is-past-board' : ''} ${extraClass}" data-board-id="${board.id}" data-board-date="${boardDateStr || ''}" ondragover="handleBoardDragOver(event)" ondragenter="handleBoardDragEnter(event, '${board.id}')" ondragleave="handleBoardDragLeave(event)" ondrop="handleBoardDrop(event, '${board.id}', '${boardDateStr || ''}')">
+      
+      <!-- Washi Tape on top of board -->
+      <div class="washi-tape ${tapeColor}"></div>
 
-    return `
-      <div class="board-column sketch-box ${isToday ? 'is-today-board' : ''}" data-board-id="${board.id}" ondragover="handleBoardDragOver(event)" ondragenter="handleBoardDragEnter(event, '${board.id}')" ondragleave="handleBoardDragLeave(event)" ondrop="handleBoardDrop(event, '${board.id}')">
-        
-        <!-- Washi Tape on top of board -->
-        <div class="washi-tape ${tapeColor}"></div>
-
-        <!-- Board Header -->
-        <div class="px-4 pt-4 pb-2.5 border-b-2 border-stone-800 dark:border-stone-200">
-          <div class="flex items-center justify-between mb-2">
-            <div class="flex items-center gap-1.5 overflow-hidden">
-              <h3 class="font-black text-sm tracking-tight truncate text-stone-800 dark:text-stone-100" title="${escapeHtml(board.title)}">
-                ${escapeHtml(board.title)}
-              </h3>
-              ${isToday ? `
-                <span class="text-[10px] font-black px-1.5 py-0.2 rounded-full bg-rose-200 text-rose-900 border border-rose-500 flex-shrink-0">Hôm nay</span>
-              ` : ''}
-              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-800 dark:border-stone-400 text-stone-700 dark:text-stone-300 flex-shrink-0">
-                ${completedCount}/${boardTasks.length}
+      <!-- Board Header -->
+      <div class="px-4 pt-4 pb-2.5 border-b-2 border-stone-800 dark:border-stone-200">
+        <div class="flex items-center justify-between gap-1.5 mb-2">
+          <div class="flex items-center gap-1.5 overflow-hidden min-w-0">
+            <h3 class="font-black text-sm tracking-tight truncate text-stone-800 dark:text-stone-100" title="${escapeHtml(board.title)}">
+              ${escapeHtml(board.title)}
+            </h3>
+            ${dateLabel ? `
+              <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full ${isToday ? 'bg-rose-200 text-rose-900 border border-rose-500' : (isPast ? 'bg-amber-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-400 dark:border-stone-600' : 'bg-sky-100 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 border border-sky-400 dark:border-sky-700')} flex-shrink-0">
+                ${escapeHtml(dateLabel)}
               </span>
-            </div>
-
-            <!-- Board Actions Menu -->
-            <div class="flex items-center gap-1">
-              <button onclick="openTaskModalForBoard('${board.id}')" class="p-1 rounded-lg hover:bg-pink-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 transition inline-flex items-center justify-center" title="Thêm việc vào bảng này">
-                ${sketchyHtml('plus', { size: 15 })}
-              </button>
-              <button onclick="editBoard('${board.id}')" class="p-1 rounded-lg hover:bg-yellow-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 transition inline-flex items-center justify-center" title="Chỉnh sửa bảng">
-                ${sketchyHtml('edit', { size: 14 })}
-              </button>
-              <button onclick="deleteBoard('${board.id}')" class="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 transition inline-flex items-center justify-center" title="Xóa bảng này">
-                ${sketchyHtml('trash', { size: 14 })}
-              </button>
-            </div>
+            ` : ''}
+            ${isToday ? `
+              <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-rose-200 text-rose-900 border border-rose-500 flex-shrink-0">Hôm nay</span>
+            ` : ''}
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-800 dark:border-stone-400 text-stone-700 dark:text-stone-300 flex-shrink-0">
+              ${completedCount}/${items.length}
+            </span>
           </div>
 
-          <!-- Organic Hand-drawn Crayon Underline -->
-          <div class="board-crayon-bar" style="background-color: ${board.color};"></div>
-        </div>
-
-        <!-- Task List Area -->
-        <div class="task-drop-zone p-3 space-y-3 flex-1 overflow-y-auto max-h-[580px]">
-          ${boardTasks.length === 0 ? `
-            <div class="py-7 text-center text-stone-400">
-              <div class="mx-auto mb-1 flex items-center justify-center text-stone-700 dark:text-stone-300">
-                ${window.Sketchy ? window.Sketchy.emptyState('no-tasks') : ''}
-              </div>
-              <p class="text-xs font-bold text-stone-600 dark:text-stone-300">Chưa có công việc</p>
-              <button onclick="openTaskModalForBoard('${board.id}')" class="text-xs text-pink-600 dark:text-pink-400 hover:underline mt-1 font-bold">
-                + Thêm công việc
+          <!-- Board Actions Menu -->
+          <div class="flex items-center gap-1 flex-shrink-0">
+            ${opts.showDaySwitch && boardDateStr ? `
+              <button onclick="setViewMode('day', '${boardDateStr}')" class="px-1.5 py-0.5 rounded-lg hover:bg-sky-100 dark:hover:bg-stone-800 text-[10px] font-black text-sky-700 dark:text-sky-300 transition" title="Phóng to xem riêng ngày ${formatShortDateVN(boardDateStr)}">
+                Xem
               </button>
-            </div>
-          ` : boardTasks.map(task => renderTaskCard(task, board)).join('')}
+            ` : ''}
+            <button onclick="openTaskModalForBoard('${board.id}', '${modalDateParam}')" class="p-1 rounded-lg hover:bg-pink-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 transition inline-flex items-center justify-center" title="Thêm việc vào bảng này">
+              ${sketchyHtml('plus', { size: 15 })}
+            </button>
+            <button onclick="editBoard('${board.id}')" class="p-1 rounded-lg hover:bg-yellow-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 transition inline-flex items-center justify-center" title="Chỉnh sửa bảng">
+              ${sketchyHtml('edit', { size: 14 })}
+            </button>
+            <button onclick="deleteBoard('${board.id}')" class="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 transition inline-flex items-center justify-center" title="Xóa bảng này">
+              ${sketchyHtml('trash', { size: 14 })}
+            </button>
+          </div>
         </div>
 
-        <!-- Quick Add Footer -->
-        <div class="p-2 border-t-2 border-stone-800 dark:border-stone-200 bg-stone-50/60 dark:bg-stone-900/60">
-          <button onclick="openTaskModalForBoard('${board.id}')" class="w-full py-1.5 px-3 rounded-xl border-2 border-dashed border-stone-400 dark:border-stone-600 hover:border-pink-500 hover:bg-pink-50 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
-            ${sketchyHtml('pencil', { size: 13, accent: '#fef08a' })}
-            <span>Thêm việc cần làm</span>
-          </button>
-        </div>
-
+        <!-- Organic Hand-drawn Crayon Underline -->
+        <div class="board-crayon-bar" style="background-color: ${board.color};"></div>
       </div>
-    `;
+
+      <!-- Task List Area -->
+      <div class="task-drop-zone p-3 space-y-3 flex-1 overflow-y-auto max-h-[580px]">
+        ${items.length === 0 ? `
+          <div class="py-7 text-center text-stone-400">
+            <div class="mx-auto mb-1 flex items-center justify-center text-stone-700 dark:text-stone-300">
+              ${window.Sketchy ? window.Sketchy.emptyState('no-tasks') : ''}
+            </div>
+            <p class="text-xs font-bold text-stone-600 dark:text-stone-300">${emptyText}</p>
+            <button onclick="openTaskModalForBoard('${board.id}', '${modalDateParam}')" class="text-xs text-pink-600 dark:text-pink-400 hover:underline mt-1 font-bold">
+              + Thêm công việc
+            </button>
+          </div>
+        ` : items.map(item => renderTaskCard(item, board)).join('')}
+      </div>
+
+      <!-- Quick Add Footer -->
+      <div class="p-2 border-t-2 border-stone-800 dark:border-stone-200 bg-stone-50/60 dark:bg-stone-900/60">
+        <button onclick="openTaskModalForBoard('${board.id}', '${modalDateParam}')" class="w-full py-1.5 px-3 rounded-xl border-2 border-dashed border-stone-400 dark:border-stone-600 hover:border-pink-500 hover:bg-pink-50 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          ${sketchyHtml('pencil', { size: 13, accent: '#fef08a' })}
+          <span>${boardDateStr ? `Thêm việc ngày ${formatShortDateVN(boardDateStr)}` : 'Thêm việc cần làm'}</span>
+        </button>
+      </div>
+
+    </div>
+  `;
+}
+
+function renderWeekView(container) {
+  const weekStartStr = getWeekStartStr(state.cursorDate);
+  const weekDates = getWeekDates(weekStartStr);
+  let boardsToRender = state.boards;
+
+  if (isMobileViewport() && state.layout !== 'grid' && state.activeMobileBoardId) {
+    boardsToRender = state.boards.filter(b => b.id === state.activeMobileBoardId);
+  }
+
+  container.innerHTML = boardsToRender.map((board, index) => {
+    const boardDateStr = getDateForBoardInWeek(board, weekDates);
+    const items = getTasksForBoardInWeek(board, weekDates, { applyFilters: true });
+    return renderBoardColumnHtml(board, items, index, {
+      boardDateStr,
+      showDaySwitch: Boolean(boardDateStr)
+    });
   }).join('');
 }
 
-function renderTaskCard(task, board = null) {
-  const isCompleted = task.completed;
-  const priorityClass = `priority-${task.priority || 'medium'}`;
-  const isLive = isTaskLiveNow(task, board);
-  const subtasks = Array.isArray(task.subtasks) ? task.subtasks : [];
+function renderDayView(container) {
+  const cursor = state.cursorDate || getLocalDateStr();
+  const todayStr = getLocalDateStr();
+  const weekDates = getWeekDates(getWeekStartStr(cursor));
+
+  const stripHtml = `
+    <div class="max-w-4xl mx-auto mb-4">
+      <div class="day-week-strip no-scrollbar drag-scroll-x">
+        ${weekDates.map(dStr => {
+          const dt = parseLocalDateStr(dStr);
+          const dayShort = WEEKDAY_SHORT_VN[dt.getDay()];
+          const dayItems = getTasksForDate(dStr);
+          const doneCount = dayItems.filter(it => it.completed).length;
+          const isSelected = dStr === cursor;
+          const isToday = dStr === todayStr;
+          return `
+            <button type="button" onclick="jumpToDate('${dStr}')" class="day-strip-pill ${isSelected ? 'is-selected' : ''} ${isToday ? 'is-today' : ''}">
+              <div class="text-[10px] font-black uppercase tracking-wide ${isToday && !isSelected ? 'text-rose-600 dark:text-rose-400' : 'opacity-75'}">${dayShort}</div>
+              <div class="text-xs font-black mt-0.5">${formatShortDateVN(dStr)}</div>
+              <div class="text-[10px] font-bold mt-0.5 ${dayItems.length > 0 ? 'opacity-90' : 'opacity-45'}">
+                ${dayItems.length > 0 ? `${doneCount}/${dayItems.length}` : '—'}
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+
+  if (hasAnyDayNamedBoard()) {
+    const matchedBoard = findBoardForDate(cursor) || state.boards[0];
+    const items = getTasksForDate(cursor, { applyFilters: true });
+    const dt = parseLocalDateStr(cursor);
+    const displayBoard = matchedBoard
+      ? { ...matchedBoard, title: WEEKDAY_NAMES_VN[dt.getDay()] }
+      : { id: 'day_virtual', title: WEEKDAY_NAMES_VN[dt.getDay()], color: '#f472b6', tape: 'pink' };
+
+    container.innerHTML = `
+      ${stripHtml}
+      ${renderBoardColumnHtml(displayBoard, items, 0, {
+        boardDateStr: cursor,
+        extraClass: 'day-view-single-board',
+        emptyText: cursor < todayStr ? `Không có công việc nào được ghi vào ngày ${formatShortDateVN(cursor, true)}` : 'Chưa có công việc nào trong ngày này'
+      })}
+    `;
+    return;
+  }
+
+  // Non-weekday boards (e.g., dayparts: Buổi Sáng/Trưa/Chiều/Tối or categories)
+  const boardsHtml = state.boards.map((board, index) => {
+    const items = getTasksForDate(cursor, { applyFilters: true }).filter(it => it.viewTask.boardId === board.id);
+    return renderBoardColumnHtml(board, items, index, {
+      boardDateStr: cursor
+    });
+  }).join('');
+
+  container.innerHTML = `
+    ${stripHtml}
+    <div class="boards-grid ${state.layout === 'grid' ? 'layout-grid' : ''} !p-0">
+      ${boardsHtml}
+    </div>
+  `;
+}
+
+function getStreakDateSet() {
+  try {
+    const raw = localStorage.getItem(LS_KEYS.STREAK);
+    const data = raw ? JSON.parse(raw) : { dates: [] };
+    return new Set(Array.isArray(data.dates) ? data.dates : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function renderMonthView(container) {
+  const cursor = state.cursorDate || getLocalDateStr();
+  const todayStr = getLocalDateStr();
+  const dt = parseLocalDateStr(cursor);
+  const year = dt.getFullYear();
+  const monthIdx = dt.getMonth();
+  const gridCells = getMonthGridDates(year, monthIdx);
+  const streakSet = getStreakDateSet();
+
+  const weekdayHeaders = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+  const cellsHtml = gridCells.map(cell => {
+    const items = getTasksForDate(cell.dateStr, { applyFilters: true });
+    const total = items.length;
+    const done = items.filter(it => it.completed).length;
+    const isToday = cell.dateStr === todayStr;
+    const isSelected = cell.dateStr === cursor;
+    const isPast = cell.dateStr < todayStr;
+    const hasStreak = streakSet.has(cell.dateStr);
+
+    let badgeClass = 'bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-200';
+    if (total > 0 && done === total) {
+      badgeClass = 'bg-emerald-200 text-emerald-900 border border-emerald-500';
+    } else if (done > 0) {
+      badgeClass = 'bg-amber-200 text-amber-900 border border-amber-500';
+    }
+
+    const chipsHtml = items.slice(0, 3).map(it => `
+      <div class="month-task-chip ${it.completed ? 'is-done' : ''}" title="${escapeHtml(`${it.viewTask.startTime || ''} ${it.viewTask.title}`)}">
+        ${it.completed ? '✓ ' : ''}${it.viewTask.startTime ? `<span class="opacity-70">${escapeHtml(it.viewTask.startTime)}</span> ` : ''}${escapeHtml(it.viewTask.title)}
+      </div>
+    `).join('') + (items.length > 3 ? `<div class="text-[10px] font-black text-pink-600 dark:text-pink-400 px-1">+${items.length - 3} việc</div>` : '');
+
+    return `
+      <button type="button" onclick="jumpToDate('${cell.dateStr}')" class="month-day-cell ${cell.inMonth ? '' : 'is-outside'} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''} ${isPast ? 'is-past' : ''}">
+        <div class="w-full flex items-center justify-between gap-1">
+          <span class="text-xs font-black ${isToday ? 'px-1.5 py-0.5 rounded-full bg-rose-500 text-white' : (cell.dayOfWeek === 0 || cell.dayOfWeek === 6 ? 'text-rose-600 dark:text-rose-400' : 'text-stone-800 dark:text-stone-100')}">
+            ${cell.dayNum}
+          </span>
+          <div class="flex items-center gap-1">
+            ${hasStreak ? '<span class="w-1.5 h-1.5 rounded-full bg-orange-500 flex-shrink-0" title="Ngày có hoàn thành việc"></span>' : ''}
+            ${total > 0 ? `<span class="text-[9.5px] font-black px-1.5 py-0.2 rounded-full ${badgeClass}">${done}/${total}</span>` : ''}
+          </div>
+        </div>
+        <div class="month-day-chips w-full space-y-1 mt-0.5">
+          ${chipsHtml}
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  // Selected Day Detail Panel
+  const selectedItems = getTasksForDate(cursor, { applyFilters: true });
+  const selectedDone = selectedItems.filter(it => it.completed).length;
+  const targetBoardForDay = findBoardForDate(cursor) || state.boards[0];
+  const targetBoardId = targetBoardForDay ? targetBoardForDay.id : '';
+  const isSelectedPast = cursor < todayStr;
+  const isSelectedToday = cursor === todayStr;
+
+  container.innerHTML = `
+    <div class="month-view-layout">
+      <!-- Left/Top: Monthly Sketchy Calendar -->
+      <div class="sketch-box bg-white dark:bg-stone-900 p-3 sm:p-4 relative">
+        <div class="washi-tape blue"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b-2 border-stone-800 dark:border-stone-200">
+          <div class="flex items-center gap-2">
+            <span data-sketchy="calendar" data-size="18" data-accent="#bae6fd"></span>
+            <h3 class="font-black text-sm sm:text-base text-stone-800 dark:text-stone-100">${escapeHtml(formatMonthYearVN(cursor))}</h3>
+          </div>
+          <div class="flex items-center gap-2 text-[10px] sm:text-[11px] font-bold text-stone-500 dark:text-stone-400">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-300 border border-stone-800"></span>Xong hết</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-200 border border-stone-800"></span>Đang làm</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-orange-500"></span>Streak</span>
+          </div>
+        </div>
+
+        <div class="month-calendar-grid mb-1.5">
+          ${weekdayHeaders.map((wd, i) => `
+            <div class="text-center text-[11px] font-black py-1 ${i >= 5 ? 'text-rose-600 dark:text-rose-400' : 'text-stone-600 dark:text-stone-300'}">${wd}</div>
+          `).join('')}
+        </div>
+
+        <div class="month-calendar-grid">
+          ${cellsHtml}
+        </div>
+      </div>
+
+      <!-- Right/Bottom: Selected Date Tasks & History Panel -->
+      <div class="sketch-box bg-white dark:bg-stone-900 p-3.5 sm:p-4 relative flex flex-col">
+        <div class="washi-tape pink"></div>
+        <div class="pb-2.5 mb-3 border-b-2 border-stone-800 dark:border-stone-200 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h4 class="font-black text-sm sm:text-base text-stone-800 dark:text-stone-100">${escapeHtml(formatFullDateVN(cursor))}</h4>
+                ${isSelectedToday ? '<span class="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-rose-200 text-rose-900 border border-rose-500">Hôm nay</span>' : ''}
+                ${isSelectedPast ? '<span class="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-200 text-amber-950 border border-amber-500">Quá khứ</span>' : ''}
+              </div>
+              <p class="text-[11px] text-stone-500 dark:text-stone-400 font-bold mt-0.5">
+                Hoàn thành ${selectedDone}/${selectedItems.length} công việc
+              </p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="setViewMode('day', '${cursor}')" class="btn-cute bg-sky-200 hover:bg-sky-300 text-stone-900 px-2.5 py-1 text-[11px] font-black">Xem Ngày</button>
+              <button type="button" onclick="setViewMode('week', '${cursor}')" class="btn-cute bg-amber-200 hover:bg-amber-300 text-stone-900 px-2.5 py-1 text-[11px] font-black">Xem Tuần</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3 flex-1 overflow-y-auto max-h-[520px] pr-0.5">
+          ${selectedItems.length === 0 ? `
+            <div class="py-8 text-center text-stone-400">
+              <div class="mx-auto mb-1 flex items-center justify-center text-stone-700 dark:text-stone-300">
+                ${window.Sketchy ? window.Sketchy.emptyState('no-tasks') : ''}
+              </div>
+              <p class="text-xs font-bold text-stone-600 dark:text-stone-300">
+                ${isSelectedPast ? `Không có công việc nào vào ${formatShortDateVN(cursor, true)}` : 'Chưa có công việc trong ngày này'}
+              </p>
+              ${targetBoardId ? `
+                <button type="button" onclick="openTaskModalForBoard('${targetBoardId}', '${cursor}')" class="text-xs text-pink-600 dark:text-pink-400 hover:underline mt-1 font-bold">
+                  + Thêm việc vào ngày ${formatShortDateVN(cursor)}
+                </button>
+              ` : ''}
+            </div>
+          ` : selectedItems.map(it => renderTaskCard(it, it.board)).join('')}
+        </div>
+
+        ${targetBoardId ? `
+          <div class="pt-3 mt-3 border-t-2 border-stone-800 dark:border-stone-200">
+            <button type="button" onclick="openTaskModalForBoard('${targetBoardId}', '${cursor}')" class="w-full py-2 px-3 rounded-xl border-2 border-dashed border-stone-400 dark:border-stone-600 hover:border-pink-500 hover:bg-pink-50 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              ${sketchyHtml('pencil', { size: 13, accent: '#fef08a' })}
+              <span>Thêm việc ngày ${formatShortDateVN(cursor, true)}</span>
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderTaskCard(taskOrItem, boardArg = null) {
+  const isResolved = Boolean(taskOrItem && taskOrItem.task && taskOrItem.viewTask);
+  const task = isResolved ? taskOrItem.task : taskOrItem;
+  const viewTask = isResolved ? taskOrItem.viewTask : taskOrItem;
+  const board = isResolved ? (taskOrItem.board || boardArg) : boardArg;
+  const dateStr = isResolved ? taskOrItem.dateStr : (state.cursorDate || getLocalDateStr());
+  const isCompleted = isResolved ? taskOrItem.completed : Boolean(task.completed);
+  const subtasks = isResolved
+    ? (Array.isArray(taskOrItem.subtasks) ? taskOrItem.subtasks : [])
+    : (Array.isArray(task.subtasks) ? task.subtasks : []);
+  const showDateBadge = isResolved && Boolean(taskOrItem.showDateBadge);
+
+  const priorityClass = `priority-${viewTask.priority || 'medium'}`;
+  const isLive = isTaskLiveNow({ ...viewTask, completed: isCompleted }, board, dateStr);
   const doneSubs = subtasks.filter(s => s.done).length;
+  const isRecurring = !isValidDateStr(task.date);
 
   return `
     <div 
       class="task-item p-3 ${priorityClass} ${isCompleted ? 'completed' : ''} ${isLive ? 'is-live-now' : ''}" 
       draggable="true" 
       data-task-id="${task.id}"
-      ondragstart="handleTaskDragStart(event, '${task.id}')"
+      data-task-date="${dateStr}"
+      ondragstart="handleTaskDragStart(event, '${task.id}', '${dateStr}')"
       ondragend="handleTaskDragEnd(event)"
     >
       
@@ -1066,23 +1848,28 @@ function renderTaskCard(task, board = null) {
         <div class="flex items-center gap-1.5">
           <div class="crayon-highlight text-xs text-stone-900 inline-flex items-center gap-1">
             ${sketchyHtml('clock', { size: 13, accent: '#fef08a' })}
-            <span>${task.startTime || '00:00'} - ${task.endTime || '00:00'}</span>
+            <span>${viewTask.startTime || '00:00'} - ${viewTask.endTime || '00:00'}</span>
           </div>
+          ${showDateBadge ? `
+            <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-900 dark:text-sky-200 border border-sky-400">
+              ${formatShortDateVN(dateStr)}
+            </span>
+          ` : ''}
           ${isLive ? `
             <span class="live-now-badge">● Đang diễn ra</span>
           ` : ''}
         </div>
         
         <div class="flex items-center gap-1">
-          ${task.isHabit || task.habitGroupId ? `
-            <span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-400 inline-flex items-center justify-center" title="Thói quen lặp lại">${sketchyHtml('repeat', { size: 11 })}</span>
+          ${isRecurring || viewTask.isHabit || viewTask.habitGroupId ? `
+            <span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-400 inline-flex items-center justify-center" title="${isRecurring ? 'Lặp lại hàng tuần' : 'Thói quen'}">${sketchyHtml('repeat', { size: 11 })}</span>
           ` : ''}
-          ${task.remindMinutes > 0 ? `
-            <span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-800 border border-sky-400 inline-flex items-center justify-center" title="Nhắc trước ${task.remindMinutes} phút">${sketchyHtml('bell', { size: 11, accent: '#bae6fd' })}</span>
+          ${viewTask.remindMinutes > 0 ? `
+            <span class="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-800 border border-sky-400 inline-flex items-center justify-center" title="Nhắc trước ${viewTask.remindMinutes} phút">${sketchyHtml('bell', { size: 11, accent: '#bae6fd' })}</span>
           ` : ''}
-          ${sanitizeCategoryLabel(task.category) ? `
+          ${sanitizeCategoryLabel(viewTask.category) ? `
             <span class="badge-tag-cute bg-white dark:bg-stone-700 text-stone-800 dark:text-stone-200">
-              ${escapeHtml(sanitizeCategoryLabel(task.category))}
+              ${escapeHtml(sanitizeCategoryLabel(viewTask.category))}
             </span>
           ` : ''}
         </div>
@@ -1093,24 +1880,24 @@ function renderTaskCard(task, board = null) {
         <input 
           type="checkbox" 
           ${isCompleted ? 'checked' : ''} 
-          onchange="toggleTaskComplete('${task.id}')"
+          onchange="toggleTaskComplete('${task.id}', '${dateStr}')"
           class="mt-0.5 sm:mt-1 w-5 h-5 sm:w-4 sm:h-4 rounded-md border-2 border-stone-800 text-pink-500 focus:ring-pink-400 cursor-pointer flex-shrink-0"
         >
-        ${task.sketchyKey ? `
+        ${viewTask.sketchyKey ? `
           <div class="w-9 h-9 rounded-xl bg-pink-50 dark:bg-stone-800 border-2 border-stone-800 dark:border-stone-500 flex items-center justify-center flex-shrink-0 text-stone-800 dark:text-stone-100 shadow-sm">
-            ${sketchyHtml(task.sketchyKey, { size: 22, accent: '#fef08a' })}
+            ${sketchyHtml(viewTask.sketchyKey, { size: 22, accent: '#fef08a' })}
           </div>
-        ` : (task.iconUrl ? `
-          <img src="${task.iconUrl}" alt="sticker" class="task-sticker-img flex-shrink-0 animate-cute-bounce">
+        ` : (viewTask.iconUrl ? `
+          <img src="${viewTask.iconUrl}" alt="sticker" class="task-sticker-img flex-shrink-0 animate-cute-bounce">
         ` : '')}
         <div class="flex-1 min-w-0">
           <h4 class="task-title font-bold text-xs sm:text-sm text-stone-800 dark:text-stone-100 leading-snug">
-            ${escapeHtml(task.title)}
+            ${escapeHtml(viewTask.title)}
           </h4>
           
-          ${task.notes ? `
+          ${viewTask.notes ? `
             <p class="text-[11px] text-stone-500 dark:text-stone-400 mt-1 line-clamp-2 font-medium">
-              ${escapeHtml(task.notes)}
+              ${escapeHtml(viewTask.notes)}
             </p>
           ` : ''}
         </div>
@@ -1126,7 +1913,7 @@ function renderTaskCard(task, board = null) {
           </div>
           ${subtasks.map(st => `
             <label class="flex items-center gap-1.5 text-[11px] cursor-pointer text-stone-700 dark:text-stone-300 hover:text-pink-600 dark:hover:text-pink-400">
-              <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleSubtask('${task.id}', '${st.id}')" class="w-3.5 h-3.5 rounded border-stone-600 text-emerald-500 cursor-pointer">
+              <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleSubtask('${task.id}', '${st.id}', '${dateStr}')" class="w-3.5 h-3.5 rounded border-stone-600 text-emerald-500 cursor-pointer">
               <span class="${st.done ? 'line-through opacity-55' : ''} truncate">${escapeHtml(st.title)}</span>
             </label>
           `).join('')}
@@ -1136,7 +1923,7 @@ function renderTaskCard(task, board = null) {
       <!-- Bottom Card Actions -->
       <div class="flex flex-wrap items-center justify-between gap-1.5 mt-2 pt-1.5 border-t border-dashed border-stone-300 dark:border-stone-700">
         <div class="flex items-center gap-1">
-          ${task.youtubeUrl ? `
+          ${viewTask.youtubeUrl ? `
             <button onclick="openTaskYouTube('${task.id}')" class="px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/70 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700 text-[10px] font-black flex items-center gap-1 transition" title="Phát video / nhạc YouTube đính kèm">
               ${sketchyHtml('play', { size: 11, accent: '#fecdd3' })}<span>YouTube</span>
             </button>
@@ -1147,10 +1934,10 @@ function renderTaskCard(task, board = null) {
         </div>
 
         <div class="flex items-center gap-2 ml-auto">
-          <button onclick="editTask('${task.id}')" class="text-[11px] font-bold text-stone-500 sm:text-stone-400 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 py-1 px-1.5 sm:p-0 rounded-lg transition">
+          <button onclick="editTask('${task.id}', '${dateStr}')" class="text-[11px] font-bold text-stone-500 sm:text-stone-400 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 py-1 px-1.5 sm:p-0 rounded-lg transition">
             ${sketchyHtml('edit', { size: 12 })} Sửa
           </button>
-          <button onclick="deleteTask('${task.id}')" class="text-[11px] font-bold text-stone-500 sm:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 flex items-center gap-1 py-1 px-1.5 sm:p-0 rounded-lg transition">
+          <button onclick="deleteTask('${task.id}', '${dateStr}')" class="text-[11px] font-bold text-stone-500 sm:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 flex items-center gap-1 py-1 px-1.5 sm:p-0 rounded-lg transition">
             ${sketchyHtml('trash', { size: 12 })} Xóa
           </button>
         </div>
@@ -1161,8 +1948,9 @@ function renderTaskCard(task, board = null) {
 }
 
 // --- Drag & Drop Handlers for Tasks between Boards ---
-function handleTaskDragStart(event, taskId) {
+function handleTaskDragStart(event, taskId, dateStr = null) {
   state.draggedTaskId = taskId;
+  state.dragSourceDateStr = isValidDateStr(dateStr) ? dateStr : null;
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', taskId);
   if (event.currentTarget) {
@@ -1172,6 +1960,7 @@ function handleTaskDragStart(event, taskId) {
 
 function handleTaskDragEnd(event) {
   state.draggedTaskId = null;
+  state.dragSourceDateStr = null;
   document.querySelectorAll('.task-item.is-dragging').forEach(el => el.classList.remove('is-dragging'));
   document.querySelectorAll('.board-column.drag-over').forEach(el => el.classList.remove('drag-over'));
 }
@@ -1196,7 +1985,7 @@ function handleBoardDragLeave(event) {
   }
 }
 
-function handleBoardDrop(event, targetBoardId) {
+function handleBoardDrop(event, targetBoardId, targetDateStr = '') {
   event.preventDefault();
   document.querySelectorAll('.board-column.drag-over').forEach(el => el.classList.remove('drag-over'));
   const taskId = state.draggedTaskId || event.dataTransfer.getData('text/plain');
@@ -1206,41 +1995,86 @@ function handleBoardDrop(event, targetBoardId) {
   const targetBoard = state.boards.find(b => b.id === targetBoardId);
   if (!task || !targetBoard) return;
 
+  const cleanTargetDate = isValidDateStr(targetDateStr) ? targetDateStr : null;
+  const sourceDate = state.dragSourceDateStr;
+  let changed = false;
+
   if (task.boardId !== targetBoardId) {
     task.boardId = targetBoardId;
+    changed = true;
+  }
+
+  if (isValidDateStr(task.date) && cleanTargetDate && task.date !== cleanTargetDate) {
+    task.date = cleanTargetDate;
+    changed = true;
+  } else if (!isValidDateStr(task.date) && sourceDate && cleanTargetDate && sourceDate !== cleanTargetDate) {
+    if (task.completedDates && task.completedDates[sourceDate]) {
+      delete task.completedDates[sourceDate];
+      task.completedDates[cleanTargetDate] = true;
+    }
+  }
+
+  if (changed) {
     saveData();
     renderAll();
-    showToast(`Đã chuyển "${task.title}" sang ${targetBoard.title}!`);
+    showToast(`Đã chuyển "${task.title}" sang ${targetBoard.title}${cleanTargetDate ? ` (${formatShortDateVN(cleanTargetDate)})` : ''}!`);
   }
 }
 
-function toggleSubtask(taskId, subtaskId) {
+function toggleSubtask(taskId, subtaskId, dateStr = null) {
   const task = state.tasks.find(t => t.id === taskId);
   if (!task || !Array.isArray(task.subtasks)) return;
-  const sub = task.subtasks.find(s => s.id === subtaskId);
-  if (sub) {
+  const targetDate = isValidDateStr(dateStr) ? dateStr : (state.cursorDate || getLocalDateStr());
+
+  if (isValidDateStr(task.date)) {
+    const sub = task.subtasks.find(s => s.id === subtaskId);
+    if (!sub) return;
     sub.done = !sub.done;
-    saveData();
-    renderBoards();
-    hydrateSketchy(document.getElementById('boards-container'));
+  } else {
+    if (!task.subtasksDoneByDate || typeof task.subtasksDoneByDate !== 'object') {
+      task.subtasksDoneByDate = {};
+    }
+    const list = Array.isArray(task.subtasksDoneByDate[targetDate]) ? [...task.subtasksDoneByDate[targetDate]] : [];
+    const idx = list.indexOf(subtaskId);
+    if (idx === -1) list.push(subtaskId);
+    else list.splice(idx, 1);
+
+    if (list.length > 0) task.subtasksDoneByDate[targetDate] = list;
+    else delete task.subtasksDoneByDate[targetDate];
   }
+
+  saveData();
+  renderBoards();
+  hydrateSketchy(document.getElementById('boards-container'));
 }
 
-function getLocalDateStr(dateObj = new Date()) {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const d = String(dateObj.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+function recordStreakCompletion(dateStr = getLocalDateStr()) {
+  try {
+    const targetDate = isValidDateStr(dateStr) ? dateStr : getLocalDateStr();
+    const raw = localStorage.getItem(LS_KEYS.STREAK);
+    const data = raw ? JSON.parse(raw) : { dates: [] };
+    if (!Array.isArray(data.dates)) data.dates = [];
+    if (!data.dates.includes(targetDate)) {
+      data.dates.push(targetDate);
+      data.dates = Array.from(new Set(data.dates)).sort().slice(-365);
+      localStorage.setItem(LS_KEYS.STREAK, JSON.stringify(data));
+    }
+  } catch (_) {}
 }
 
-function recordStreakCompletion() {
+function syncStreakForDate(dateStr) {
+  if (!isValidDateStr(dateStr)) return;
+  const dayItems = getTasksForDate(dateStr);
+  const completedInDay = dayItems.filter(it => it.completed).length;
+  if (completedInDay > 0) {
+    recordStreakCompletion(dateStr);
+    return;
+  }
   try {
     const raw = localStorage.getItem(LS_KEYS.STREAK);
     const data = raw ? JSON.parse(raw) : { dates: [] };
-    const today = getLocalDateStr();
-    if (!data.dates.includes(today)) {
-      data.dates.push(today);
-      data.dates = data.dates.slice(-90);
+    if (Array.isArray(data.dates) && data.dates.includes(dateStr)) {
+      data.dates = data.dates.filter(d => d !== dateStr);
       localStorage.setItem(LS_KEYS.STREAK, JSON.stringify(data));
     }
   } catch (_) {}
@@ -1270,8 +2104,9 @@ function computeCurrentStreak() {
 }
 
 function renderStats() {
-  const total = state.tasks.length;
-  const completed = state.tasks.filter(t => t.completed).length;
+  const periodItems = getActivePeriodItems();
+  const total = periodItems.length;
+  const completed = periodItems.filter(it => it.completed).length;
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   const ring = document.getElementById('stat-progress-ring');
@@ -1303,14 +2138,21 @@ function renderStats() {
 
   const msg = document.getElementById('stat-status-message');
   if (msg) {
+    const cursor = state.cursorDate || getLocalDateStr();
+    const scopeText = state.viewMode === 'day'
+      ? `Ngày ${formatShortDateVN(cursor, true)}`
+      : (state.viewMode === 'month'
+          ? formatMonthYearVN(cursor)
+          : `Tuần ${formatWeekRangeVN(getWeekStartStr(cursor))}`);
+
     if (total === 0) {
-      msg.textContent = 'Chưa có công việc nào trong kế hoạch.';
+      msg.textContent = `${scopeText}: Chưa có công việc nào được ghi.`;
     } else if (percent === 100) {
-      msg.textContent = 'Tuyệt vời! Đã hoàn thành 100% mục tiêu.';
+      msg.textContent = `${scopeText}: Tuyệt vời! Đã hoàn thành 100% mục tiêu.`;
     } else if (percent >= 50) {
-      msg.textContent = 'Đã hoàn thành hơn một nửa kế hoạch.';
+      msg.textContent = `${scopeText}: Đã hoàn thành hơn một nửa kế hoạch.`;
     } else {
-      msg.textContent = 'Tiếp tục theo dõi và hoàn thành các mục tiêu.';
+      msg.textContent = `${scopeText}: Đã xong ${completed}/${total} công việc.`;
     }
   }
 }
@@ -1372,8 +2214,44 @@ function renderRepeatBoardChips(primaryBoardId) {
   }).join('');
 }
 
+function updateTaskRecurrenceUI(mode = 'single') {
+  const isWeekly = mode === 'weekly';
+  const hiddenInput = document.getElementById('task-repeat-weekly');
+  const dateWrap = document.getElementById('task-date-picker-wrap');
+  const weeklyWrap = document.getElementById('task-weekly-info-wrap');
+  if (hiddenInput) hiddenInput.value = isWeekly ? '1' : '0';
+  if (dateWrap) dateWrap.classList.toggle('hidden', isWeekly);
+  if (weeklyWrap) weeklyWrap.classList.toggle('hidden', !isWeekly);
+
+  document.querySelectorAll('.btn-task-recurrence').forEach(btn => {
+    const active = btn.getAttribute('data-recurrence') === (isWeekly ? 'weekly' : 'single');
+    btn.classList.toggle('bg-pink-300', active);
+    btn.classList.toggle('text-stone-900', active);
+    btn.classList.toggle('font-black', active);
+    btn.classList.toggle('text-stone-600', !active);
+    btn.classList.toggle('dark:text-stone-300', !active);
+  });
+}
+
+function updateTaskDateHint() {
+  const dateInput = document.getElementById('task-date');
+  const hint = document.getElementById('task-date-weekday-hint');
+  if (!dateInput || !hint) return;
+  const val = dateInput.value;
+  hint.textContent = isValidDateStr(val) ? formatFullDateVN(val) : '';
+}
+
+function computeDefaultDateForBoard(boardId, explicitDateStr = null) {
+  if (isValidDateStr(explicitDateStr)) return explicitDateStr;
+  const cursor = state.cursorDate || getLocalDateStr();
+  if (state.viewMode !== 'week') return cursor;
+  const board = state.boards.find(b => b.id === boardId);
+  const weekDates = getWeekDates(getWeekStartStr(cursor));
+  return getDateForBoardInWeek(board, weekDates) || cursor;
+}
+
 // --- Task CRUD Operations ---
-function openTaskModal(taskId = null, presetBoardId = null) {
+function openTaskModal(taskId = null, presetBoardId = null, presetDateStr = null) {
   const modal = document.getElementById('modal-task');
   const titleElem = document.getElementById('modal-task-title');
   const form = document.getElementById('form-task');
@@ -1391,47 +2269,68 @@ function openTaskModal(taskId = null, presetBoardId = null) {
   const ytInput = document.getElementById('task-youtube-url');
   const remindSelect = document.getElementById('task-remind-minutes');
   const habitCheck = document.getElementById('task-is-habit');
+  const taskDateInput = document.getElementById('task-date');
+  const effFromInput = document.getElementById('task-effective-from');
+  const contextDateInput = document.getElementById('task-context-date');
 
   if (taskId) {
     const task = state.tasks.find(t => t.id === taskId);
     if (!task) return;
+    const contextDate = isValidDateStr(presetDateStr) ? presetDateStr : (task.date || state.cursorDate || getLocalDateStr());
+    const resolved = resolveTaskForDate(task, contextDate);
+    const vTask = resolved ? resolved.viewTask : task;
+
     titleElem.textContent = 'Chỉnh Sửa Việc Cần Làm';
     document.getElementById('task-id').value = task.id;
-    document.getElementById('task-board-id').value = task.boardId;
-    document.getElementById('task-title').value = task.title;
-    document.getElementById('task-start-time').value = task.startTime || '';
-    document.getElementById('task-end-time').value = task.endTime || '';
-    document.getElementById('task-category').value = task.category || 'Học bài';
-    document.getElementById('task-priority').value = task.priority || 'medium';
-    document.getElementById('task-notes').value = task.notes || '';
-    if (ytInput) ytInput.value = task.youtubeUrl || '';
-    if (remindSelect) remindSelect.value = String(task.remindMinutes || 0);
-    if (habitCheck) habitCheck.checked = Boolean(task.isHabit || task.habitGroupId);
+    document.getElementById('task-board-id').value = vTask.boardId || task.boardId;
+    document.getElementById('task-title').value = vTask.title;
+    document.getElementById('task-start-time').value = vTask.startTime || '';
+    document.getElementById('task-end-time').value = vTask.endTime || '';
+    document.getElementById('task-category').value = vTask.category || 'Học bài';
+    document.getElementById('task-priority').value = vTask.priority || 'medium';
+    document.getElementById('task-notes').value = vTask.notes || '';
+    if (ytInput) ytInput.value = vTask.youtubeUrl || '';
+    if (remindSelect) remindSelect.value = String(vTask.remindMinutes || 0);
+    if (habitCheck) habitCheck.checked = Boolean(vTask.isHabit || task.habitGroupId);
+    if (contextDateInput) contextDateInput.value = contextDate;
 
-    modalSubtasks = Array.isArray(task.subtasks) ? task.subtasks.map(s => ({ ...s })) : [];
-    renderRepeatBoardChips(task.boardId);
+    if (isValidDateStr(task.date)) {
+      updateTaskRecurrenceUI('single');
+      if (taskDateInput) taskDateInput.value = task.date;
+      if (effFromInput) effFromInput.value = getWeekStartStr(task.date);
+    } else {
+      updateTaskRecurrenceUI('weekly');
+      if (taskDateInput) taskDateInput.value = contextDate;
+      if (effFromInput) effFromInput.value = isValidDateStr(task.effectiveFrom) ? task.effectiveFrom : getWeekStartStr(contextDate);
+    }
+    updateTaskDateHint();
 
-    if (iconUrlInput) iconUrlInput.value = task.iconUrl || '';
-    if (sketchyKeyInput) sketchyKeyInput.value = task.sketchyKey || '';
+    modalSubtasks = Array.isArray(resolved?.subtasks)
+      ? resolved.subtasks.map(s => ({ ...s }))
+      : (Array.isArray(task.subtasks) ? task.subtasks.map(s => ({ ...s })) : []);
+    renderRepeatBoardChips(vTask.boardId || task.boardId);
 
-    if (task.sketchyKey && badge) {
+    if (iconUrlInput) iconUrlInput.value = vTask.iconUrl || '';
+    if (sketchyKeyInput) sketchyKeyInput.value = vTask.sketchyKey || '';
+
+    if (vTask.sketchyKey && badge) {
       if (badgeImg) badgeImg.classList.add('hidden');
       if (badgeSketchy) {
-        badgeSketchy.innerHTML = sketchyHtml(task.sketchyKey, { size: 18, accent: '#fef08a', animate: false });
+        badgeSketchy.innerHTML = sketchyHtml(vTask.sketchyKey, { size: 18, accent: '#fef08a', animate: false });
         badgeSketchy.classList.remove('hidden');
         badgeSketchy.classList.add('inline-flex');
       }
-      if (badgeName) badgeName.textContent = `Sketchy (${task.sketchyKey})`;
+      if (badgeName) badgeName.textContent = `Sketchy (${vTask.sketchyKey})`;
       badge.classList.remove('hidden');
       badge.classList.add('flex');
-    } else if (task.iconUrl && badge) {
+    } else if (vTask.iconUrl && badge) {
       if (badgeSketchy) {
         badgeSketchy.innerHTML = '';
         badgeSketchy.classList.add('hidden');
         badgeSketchy.classList.remove('inline-flex');
       }
       if (badgeImg) {
-        badgeImg.src = task.iconUrl;
+        badgeImg.src = vTask.iconUrl;
         badgeImg.classList.remove('hidden');
       }
       if (badgeName) badgeName.textContent = 'Sticker いらすとや';
@@ -1461,10 +2360,23 @@ function openTaskModal(taskId = null, presetBoardId = null) {
       badge.classList.add('hidden');
       badge.classList.remove('flex');
     }
-    const targetBoard = presetBoardId || state.activeMobileBoardId || (state.boards[0]?.id || '');
-    if (targetBoard) {
-      document.getElementById('task-board-id').value = targetBoard;
+
+    const defaultBoardId = presetBoardId
+      || (presetDateStr ? findBoardForDate(presetDateStr)?.id : null)
+      || (isMobileViewport() && state.viewMode === 'week' ? state.activeMobileBoardId : null)
+      || findTodayBoardId(state.cursorDate)
+      || (state.boards[0]?.id || '');
+
+    if (defaultBoardId) {
+      document.getElementById('task-board-id').value = defaultBoardId;
     }
+    const defaultDate = computeDefaultDateForBoard(defaultBoardId, presetDateStr);
+    if (contextDateInput) contextDateInput.value = defaultDate;
+    if (taskDateInput) taskDateInput.value = defaultDate;
+    if (effFromInput) effFromInput.value = getWeekStartStr(defaultDate);
+    updateTaskRecurrenceUI('single');
+    updateTaskDateHint();
+
     renderRepeatBoardChips(document.getElementById('task-board-id').value);
 
     const now = new Date();
@@ -1478,28 +2390,72 @@ function openTaskModal(taskId = null, presetBoardId = null) {
   hydrateSketchy(modal);
 }
 
-function openTaskModalForBoard(boardId) {
-  openTaskModal(null, boardId);
+function openTaskModalForBoard(boardId, dateStr = null) {
+  openTaskModal(null, boardId, dateStr);
 }
 
-function editTask(taskId) {
-  openTaskModal(taskId);
+function editTask(taskId, dateStr = null) {
+  openTaskModal(taskId, null, dateStr);
 }
 
-function toggleTaskComplete(taskId) {
+function toggleTaskComplete(taskId, dateStr = null) {
   const task = state.tasks.find(t => t.id === taskId);
-  if (task) {
+  if (!task) return;
+  const targetDate = isValidDateStr(dateStr)
+    ? dateStr
+    : (isValidDateStr(task.date) ? task.date : (state.cursorDate || getLocalDateStr()));
+
+  let isNowDone = false;
+  if (isValidDateStr(task.date)) {
     task.completed = !task.completed;
-    if (task.completed) recordStreakCompletion();
+    isNowDone = task.completed;
+  } else {
+    if (!task.completedDates || typeof task.completedDates !== 'object') {
+      task.completedDates = {};
+    }
+    isNowDone = !Boolean(task.completedDates[targetDate]);
+    if (isNowDone) task.completedDates[targetDate] = true;
+    else delete task.completedDates[targetDate];
+    if (targetDate === getLocalDateStr()) {
+      task.completed = isNowDone;
+    }
+  }
+
+  syncStreakForDate(targetDate);
+  saveData();
+  renderAll();
+  showToast(isNowDone ? 'Tuyệt vời! Đã hoàn thành 1 việc ⭐' : 'Đã đổi trạng thái sang chưa xong.');
+}
+
+function deleteTask(taskId, contextDateStr = null) {
+  const task = state.tasks.find(t => t.id === taskId);
+  if (!task) return;
+
+  const targetDate = isValidDateStr(contextDateStr) ? contextDateStr : (state.cursorDate || getLocalDateStr());
+  const isRecurring = !isValidDateStr(task.date);
+  const pastCompletionDates = isRecurring && task.completedDates
+    ? Object.keys(task.completedDates).filter(d => task.completedDates[d] && d < targetDate)
+    : [];
+
+  if (isRecurring && pastCompletionDates.length > 0) {
+    if (!confirm(`"${task.title}" là việc lặp lại và đã có lịch sử hoàn thành ở ${pastCompletionDates.length} ngày trước.\nBấm OK để ngừng lặp từ ngày ${formatShortDateVN(targetDate, true)} trở đi (vẫn giữ nguyên lịch sử quá khứ).`)) {
+      return;
+    }
+    if (!isValidDateStr(task.endedBefore) || targetDate < task.endedBefore) {
+      task.endedBefore = targetDate;
+    }
+    if (task.completedDates) delete task.completedDates[targetDate];
+    syncStreakForDate(targetDate);
     saveData();
     renderAll();
-    showToast(task.completed ? 'Tuyệt vời! Đã hoàn thành 1 việc ⭐' : 'Đã đổi trạng thái sang chưa xong.');
+    showToast(`Đã ngừng lặp từ ${formatShortDateVN(targetDate, true)} (lịch sử cũ vẫn được giữ).`);
+    return;
   }
-}
 
-function deleteTask(taskId) {
   if (confirm('Bạn có chắc muốn xóa việc cần làm này không?')) {
+    const affectedDate = isValidDateStr(task.date) ? task.date : targetDate;
     state.tasks = state.tasks.filter(t => t.id !== taskId);
+    syncStreakForDate(affectedDate);
     saveData();
     renderAll();
     showToast('Đã xóa việc cần làm khỏi sổ.');
@@ -1580,6 +2536,53 @@ function setupEventListeners() {
     const clickedBtn = e.target.closest('button');
     if (clickedBtn && clickedBtn.id !== 'btn-toggle-theme' && clickedBtn.id !== 'btn-toggle-notifications') {
       closeMobileTools();
+    }
+  });
+
+  // Calendar View Mode (Ngày / Tuần / Tháng) & Period Navigation
+  document.querySelectorAll('.btn-view-mode').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-view-mode');
+      setViewMode(mode);
+    });
+  });
+
+  document.getElementById('btn-nav-prev')?.addEventListener('click', () => navigatePeriod(-1));
+  document.getElementById('btn-nav-next')?.addEventListener('click', () => navigatePeriod(1));
+  document.getElementById('btn-nav-today')?.addEventListener('click', jumpToToday);
+  document.getElementById('btn-history-back-now')?.addEventListener('click', jumpToToday);
+
+  const jumpDateEl = document.getElementById('input-jump-date');
+  const jumpMonthEl = document.getElementById('input-jump-month');
+  [jumpDateEl, jumpMonthEl].forEach(el => {
+    el?.addEventListener('click', () => {
+      try { el.showPicker?.(); } catch (_) {}
+    });
+  });
+  jumpDateEl?.addEventListener('change', (e) => {
+    if (e.target.value) jumpToDate(e.target.value);
+  });
+  jumpMonthEl?.addEventListener('change', (e) => {
+    if (e.target.value) jumpToMonth(e.target.value);
+  });
+
+  // Task modal recurrence mode toggle & date/board sync
+  document.querySelectorAll('.btn-task-recurrence').forEach(btn => {
+    btn.addEventListener('click', () => {
+      updateTaskRecurrenceUI(btn.getAttribute('data-recurrence') || 'single');
+    });
+  });
+
+  document.getElementById('task-date')?.addEventListener('change', (e) => {
+    updateTaskDateHint();
+    const val = e.target.value;
+    if (isValidDateStr(val) && hasAnyDayNamedBoard()) {
+      const matchedBoard = findBoardForDate(val);
+      const sel = document.getElementById('task-board-id');
+      if (matchedBoard && sel && sel.value !== matchedBoard.id) {
+        sel.value = matchedBoard.id;
+        renderRepeatBoardChips(matchedBoard.id);
+      }
     }
   });
 
@@ -1804,11 +2807,22 @@ function setupEventListeners() {
     });
   }
 
-  // Task Modal Primary Board Change -> update repeat chips
+  // Task Modal Primary Board Change -> update repeat chips & sync date in week
   const taskBoardSelect = document.getElementById('task-board-id');
   if (taskBoardSelect) {
     taskBoardSelect.addEventListener('change', (e) => {
       renderRepeatBoardChips(e.target.value);
+      const isWeekly = document.getElementById('task-repeat-weekly')?.value === '1';
+      const dateInput = document.getElementById('task-date');
+      if (!isWeekly && dateInput && hasAnyDayNamedBoard()) {
+        const board = state.boards.find(b => b.id === e.target.value);
+        const baseWeek = getWeekDates(getWeekStartStr(isValidDateStr(dateInput.value) ? dateInput.value : state.cursorDate));
+        const mapped = getDateForBoardInWeek(board, baseWeek);
+        if (mapped) {
+          dateInput.value = mapped;
+          updateTaskDateHint();
+        }
+      }
     });
   }
 
@@ -1826,7 +2840,7 @@ function setupEventListeners() {
   document.getElementById('form-task').addEventListener('submit', (e) => {
     e.preventDefault();
     const id = document.getElementById('task-id').value;
-    const boardId = document.getElementById('task-board-id').value;
+    let boardId = document.getElementById('task-board-id').value;
     const title = document.getElementById('task-title').value.trim();
     const startTime = document.getElementById('task-start-time').value;
     const endTime = document.getElementById('task-end-time').value;
@@ -1838,68 +2852,192 @@ function setupEventListeners() {
     const youtubeUrl = document.getElementById('task-youtube-url') ? document.getElementById('task-youtube-url').value.trim() : '';
     const remindMinutes = parseInt(document.getElementById('task-remind-minutes')?.value || '0', 10) || 0;
     const isHabit = Boolean(document.getElementById('task-is-habit')?.checked);
+    const isWeekly = document.getElementById('task-repeat-weekly')?.value === '1';
+    const rawDateVal = document.getElementById('task-date')?.value || '';
+    const effectiveFromVal = document.getElementById('task-effective-from')?.value || '';
+    const contextDate = document.getElementById('task-context-date')?.value || state.cursorDate || getLocalDateStr();
+    const chosenDate = isValidDateStr(rawDateVal) ? rawDateVal : contextDate;
     const repeatTargets = Array.from(document.querySelectorAll('.chk-repeat-board:checked:not(:disabled)')).map(el => el.value);
 
     if (!title || !boardId) return;
 
+    if (!isWeekly && hasAnyDayNamedBoard()) {
+      const selectedBoard = state.boards.find(b => b.id === boardId);
+      const selectedBoardDay = getBoardDayIndex(selectedBoard);
+      const dateDay = parseLocalDateStr(chosenDate).getDay();
+      if (selectedBoardDay !== null && selectedBoardDay !== dateDay) {
+        const aligned = findBoardForDate(chosenDate);
+        if (aligned) boardId = aligned.id;
+      }
+    }
+
     const cleanSubtasks = modalSubtasks.map(s => ({ ...s }));
-    const habitGroupId = (repeatTargets.length > 0 || isHabit) ? ('hb_' + Date.now()) : null;
+    const habitGroupId = (repeatTargets.length > 0 || isHabit || isWeekly) ? ('hb_' + Date.now()) : null;
 
     if (id) {
       const task = state.tasks.find(t => t.id === id);
       if (task) {
-        Object.assign(task, {
-          boardId,
-          title,
-          startTime,
-          endTime,
-          category,
-          priority,
-          notes,
-          iconUrl: iconUrl || null,
-          sketchyKey: sketchyKey || null,
-          youtubeUrl: youtubeUrl || '',
-          remindMinutes,
-          subtasks: cleanSubtasks,
-          isHabit,
-          habitGroupId: task.habitGroupId || habitGroupId
-        });
+        const wasRecurring = !isValidDateStr(task.date);
+        if (isWeekly) {
+          const contextWeekStart = getWeekStartStr(contextDate);
+          const hasEarlierCompletions = wasRecurring && task.completedDates
+            && Object.keys(task.completedDates).some(d => task.completedDates[d] && d < contextWeekStart);
+
+          if (hasEarlierCompletions && (
+            task.title !== title ||
+            task.startTime !== startTime ||
+            task.endTime !== endTime ||
+            task.boardId !== boardId ||
+            task.category !== category ||
+            task.priority !== priority
+          )) {
+            if (!Array.isArray(task.revisions)) task.revisions = [];
+            const untilDate = addDays(contextWeekStart, -1);
+            if (!task.revisions.some(r => r.untilDate === untilDate)) {
+              task.revisions.push({
+                untilDate,
+                boardId: task.boardId,
+                title: task.title,
+                startTime: task.startTime,
+                endTime: task.endTime,
+                category: task.category,
+                priority: task.priority,
+                notes: task.notes,
+                iconUrl: task.iconUrl,
+                sketchyKey: task.sketchyKey
+              });
+            }
+          }
+
+          const nextEffFrom = isValidDateStr(effectiveFromVal)
+            ? effectiveFromVal
+            : (isValidDateStr(task.effectiveFrom) ? task.effectiveFrom : contextWeekStart);
+
+          if (!wasRecurring) {
+            task.completedDates = task.completed ? { [contextDate]: true } : {};
+            task.subtasksDoneByDate = {};
+          }
+          if (!task.subtasksDoneByDate || typeof task.subtasksDoneByDate !== 'object') {
+            task.subtasksDoneByDate = {};
+          }
+          const doneIds = cleanSubtasks.filter(s => s.done).map(s => s.id);
+          if (doneIds.length > 0) task.subtasksDoneByDate[contextDate] = doneIds;
+          else delete task.subtasksDoneByDate[contextDate];
+
+          Object.assign(task, {
+            boardId,
+            title,
+            startTime,
+            endTime,
+            category,
+            priority,
+            notes,
+            iconUrl: iconUrl || null,
+            sketchyKey: sketchyKey || null,
+            youtubeUrl: youtubeUrl || '',
+            remindMinutes,
+            subtasks: cleanSubtasks.map(s => ({ ...s, done: false })),
+            isHabit: isHabit || true,
+            habitGroupId: task.habitGroupId || habitGroupId,
+            date: null,
+            repeatWeekly: true,
+            effectiveFrom: nextEffFrom
+          });
+        } else {
+          if (wasRecurring) {
+            task.completed = Boolean(task.completedDates && task.completedDates[chosenDate]);
+          }
+          Object.assign(task, {
+            boardId,
+            title,
+            startTime,
+            endTime,
+            category,
+            priority,
+            notes,
+            iconUrl: iconUrl || null,
+            sketchyKey: sketchyKey || null,
+            youtubeUrl: youtubeUrl || '',
+            remindMinutes,
+            subtasks: cleanSubtasks,
+            isHabit,
+            habitGroupId: task.habitGroupId || habitGroupId,
+            date: chosenDate,
+            repeatWeekly: false
+          });
+        }
         showToast('Đã cập nhật việc cần làm!');
       }
     } else {
       const baseNow = Date.now();
-      const newTask = {
-        id: 't_' + baseNow,
-        boardId,
-        title,
-        startTime,
-        endTime,
-        category,
-        priority,
-        notes,
-        iconUrl: iconUrl || null,
-        sketchyKey: sketchyKey || null,
-        youtubeUrl: youtubeUrl || '',
-        remindMinutes,
-        subtasks: cleanSubtasks,
-        isHabit,
-        habitGroupId,
-        completed: false,
-        createdAt: baseNow
-      };
+      const nextEffFrom = isValidDateStr(effectiveFromVal) ? effectiveFromVal : getWeekStartStr(chosenDate);
+      const newTask = isWeekly
+        ? {
+            id: 't_' + baseNow,
+            boardId,
+            title,
+            startTime,
+            endTime,
+            category,
+            priority,
+            notes,
+            iconUrl: iconUrl || null,
+            sketchyKey: sketchyKey || null,
+            youtubeUrl: youtubeUrl || '',
+            remindMinutes,
+            subtasks: cleanSubtasks.map(s => ({ ...s, done: false })),
+            isHabit: true,
+            habitGroupId,
+            date: null,
+            repeatWeekly: true,
+            effectiveFrom: nextEffFrom,
+            completedDates: {},
+            subtasksDoneByDate: {},
+            completed: false,
+            createdAt: baseNow
+          }
+        : {
+            id: 't_' + baseNow,
+            boardId,
+            title,
+            startTime,
+            endTime,
+            category,
+            priority,
+            notes,
+            iconUrl: iconUrl || null,
+            sketchyKey: sketchyKey || null,
+            youtubeUrl: youtubeUrl || '',
+            remindMinutes,
+            subtasks: cleanSubtasks,
+            isHabit,
+            habitGroupId,
+            date: chosenDate,
+            repeatWeekly: false,
+            completed: false,
+            createdAt: baseNow
+          };
       state.tasks.push(newTask);
+      if (!isWeekly) {
+        state.cursorDate = chosenDate;
+        state.activeMobileBoardId = boardId;
+      }
       showToast(repeatTargets.length > 0 ? `Đã thêm vào ${1 + repeatTargets.length} bảng!` : 'Đã thêm công việc mới!');
     }
 
     // Clone to additional selected repeat boards
     if (repeatTargets.length > 0) {
+      const weekDates = getWeekDates(getWeekStartStr(chosenDate));
+      const nextEffFrom = isValidDateStr(effectiveFromVal) ? effectiveFromVal : getWeekStartStr(chosenDate);
       repeatTargets.forEach((targetBId, idx) => {
+        const targetBoard = state.boards.find(b => b.id === targetBId);
+        const mappedDate = getDateForBoardInWeek(targetBoard, weekDates) || chosenDate;
         const clonedSubs = cleanSubtasks.map((s, sIdx) => ({
           id: `st_${Date.now()}_${idx}_${sIdx}`,
           title: s.title,
           done: false
         }));
-        state.tasks.push({
+        const baseClone = {
           id: `t_${Date.now()}_rep_${idx}_${Math.random().toString(36).slice(2, 5)}`,
           boardId: targetBId,
           title,
@@ -1917,7 +3055,23 @@ function setupEventListeners() {
           habitGroupId,
           completed: false,
           createdAt: Date.now() + idx + 1
-        });
+        };
+        if (isWeekly) {
+          state.tasks.push({
+            ...baseClone,
+            date: null,
+            repeatWeekly: true,
+            effectiveFrom: nextEffFrom,
+            completedDates: {},
+            subtasksDoneByDate: {}
+          });
+        } else {
+          state.tasks.push({
+            ...baseClone,
+            date: mappedDate,
+            repeatWeekly: false
+          });
+        }
       });
     }
 
@@ -1986,7 +3140,8 @@ function setupEventListeners() {
       if (tpl && confirm('Áp dụng mẫu này sẽ thay đổi các bảng hiện tại. Bạn có muốn đổi không?')) {
         state.boards = JSON.parse(JSON.stringify(tpl.boards));
         state.tasks = JSON.parse(JSON.stringify(tpl.tasks));
-        state.activeMobileBoardId = state.boards[0]?.id || null;
+        normalizeScheduleData(Date.now());
+        state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
         saveData();
         const tplModal = document.getElementById('modal-templates');
         tplModal.classList.add('hidden');
@@ -2052,9 +3207,11 @@ function setupEventListeners() {
 
   document.getElementById('btn-reset-default').addEventListener('click', () => {
     if (confirm('Khôi phục lại dữ liệu mẫu gốc ban đầu?')) {
-      state.boards = [...DEFAULT_BOARDS];
-      state.tasks = [...DEFAULT_TASKS];
-      state.activeMobileBoardId = findTodayBoardId();
+      state.boards = JSON.parse(JSON.stringify(DEFAULT_BOARDS));
+      state.tasks = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+      state.history = { version: 1 };
+      normalizeScheduleData(Date.now());
+      state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
       saveData();
       const backupModal = document.getElementById('modal-backup');
       backupModal.classList.add('hidden');
@@ -2106,16 +3263,17 @@ function toggleTheme() {
 function exportDataJSON() {
   const exportPayload = {
     appName: 'ThoiGianBieuTanas',
-    version: '3.0',
+    version: '3.2',
     exportDate: new Date().toISOString(),
     boards: state.boards,
-    tasks: state.tasks
+    tasks: state.tasks,
+    history: state.history
   };
 
   const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(exportPayload, null, 2));
   const downloadAnchor = document.createElement('a');
   downloadAnchor.setAttribute('href', dataStr);
-  downloadAnchor.setAttribute('download', `thoi-gian-bieu-${new Date().toISOString().slice(0, 10)}.json`);
+  downloadAnchor.setAttribute('download', `thoi-gian-bieu-${getLocalDateStr()}.json`);
   document.body.appendChild(downloadAnchor);
   downloadAnchor.click();
   downloadAnchor.remove();
@@ -2134,8 +3292,10 @@ function importDataJSON(event) {
       if (data && Array.isArray(data.boards) && Array.isArray(data.tasks)) {
         state.boards = data.boards;
         state.tasks = data.tasks;
-        cleanLegacyLabels();
-        state.activeMobileBoardId = state.boards[0]?.id || null;
+        state.history = data.history && typeof data.history === 'object' ? data.history : { version: 1 };
+        const anchorMs = data.exportDate ? Date.parse(data.exportDate) : Date.now();
+        normalizeScheduleData(Number.isFinite(anchorMs) ? anchorMs : Date.now());
+        state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
         localStorage.setItem('schedule_sync_banner_dismissed', '1');
         saveData();
         renderAll();
@@ -2237,7 +3397,7 @@ function setPosterTheme(bg, border, btnElem) {
   updatePosterPreview();
 }
 
-function renderPosterBoards(isDark) {
+function renderPosterBoards(isDark, weekDates = null) {
   const emptyIcons = ['sun', 'coffee', 'sparkles', 'heart', 'star', 'music', 'moon'];
   const emptyLabels = [
     'Ngày thảnh thơi',
@@ -2248,16 +3408,18 @@ function renderPosterBoards(isDark) {
     'Thong thả chill',
     'Thư thái cuối tuần'
   ];
+  const dates = weekDates || getWeekDates(getWeekStartStr(state.cursorDate));
 
   return state.boards.map((board, index) => {
-    let tasks = state.tasks.filter(t => t.boardId === board.id);
-    tasks.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
+    const boardDateStr = getDateForBoardInWeek(board, dates);
+    const items = getTasksForBoardInWeek(board, dates);
     const emptyIcon = sketchyHtml(emptyIcons[index % emptyIcons.length], {
       size: 12,
       accent: isDark ? '#52525b' : '#fef08a',
       animate: false
     });
     const emptyMsg = emptyLabels[index % emptyLabels.length];
+    const shortDate = boardDateStr ? ` (${formatShortDateVN(boardDateStr)})` : '';
 
     return `
       <div class="poster-day-card" style="border-top: 3px solid ${board.color};">
@@ -2267,20 +3429,22 @@ function renderPosterBoards(isDark) {
         <div class="poster-day-header">
           <span class="flex items-center gap-1.5 poster-day-title" style="color: ${isDark ? '#f5f5f4' : '#1c1917'}; font-size: 0.78rem; font-weight: 800;">
             <span style="width: 7px; height: 7px; border-radius: 50%; background-color: ${board.color}; display: inline-block;"></span>
-            <span>${escapeHtml(board.title)}</span>
+            <span>${escapeHtml(board.title + shortDate)}</span>
           </span>
           <span class="poster-day-count" style="font-size: 0.65rem; font-weight: 800; background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'}; padding: 1px 6px; border-radius: 9999px;">
-            ${tasks.length} việc
+            ${items.length} việc
           </span>
         </div>
 
         <div class="poster-task-list">
-          ${tasks.length === 0 ? `
+          ${items.length === 0 ? `
             <div class="poster-empty-text" style="display: flex; align-items: center; justify-content: center; gap: 4px; text-align: center; font-size: 0.68rem; color: ${isDark ? '#71717a' : '#a8a29e'}; padding: 0.3rem 0; font-weight: 600;">
               ${emptyIcon}
               <span>${emptyMsg}</span>
             </div>
-          ` : tasks.map(task => `
+          ` : items.map(it => {
+            const task = it.viewTask;
+            return `
             <div class="poster-task-item" style="border-left: 3px solid ${task.priority === 'high' ? '#f43f5e' : (task.priority === 'low' ? '#34d399' : '#fbbf24')};">
               ${task.sketchyKey ? `
                 <span style="width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; flex-shrink: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'};">
@@ -2293,7 +3457,7 @@ function renderPosterBoards(isDark) {
                 ${task.startTime || '00:00'}-${task.endTime || '00:00'}
               </span>
               <div style="flex: 1; min-width: 0;">
-                <div class="poster-task-title" style="font-weight: 800; color: ${isDark ? '#f5f5f4' : '#1c1917'}; line-height: 1.2; ${task.completed ? 'text-decoration: line-through; opacity: 0.6;' : ''}">
+                <div class="poster-task-title" style="font-weight: 800; color: ${isDark ? '#f5f5f4' : '#1c1917'}; line-height: 1.2; ${it.completed ? 'text-decoration: line-through; opacity: 0.6;' : ''}">
                   ${escapeHtml(task.title)}
                 </div>
                 ${sanitizeCategoryLabel(task.category) ? `
@@ -2302,11 +3466,11 @@ function renderPosterBoards(isDark) {
                   </div>
                 ` : ''}
               </div>
-              ${task.completed ? `
+              ${it.completed ? `
                 <span style="font-size: 0.68rem; flex-shrink: 0; color: #16a34a; font-weight: bold;">✓</span>
               ` : ''}
             </div>
-          `).join('')}
+          `; }).join('')}
         </div>
       </div>
     `;
@@ -2318,8 +3482,12 @@ function generatePosterHTML(forCapture = false) {
   const bg = posterConfig.bg || '#fffdf7';
   const isDark = posterConfig.theme === 'dark' || bg === '#18181b';
 
-  const totalTasks = state.tasks.length;
-  const completedTasks = state.tasks.filter(t => t.completed).length;
+  const weekStartStr = getWeekStartStr(state.cursorDate);
+  const weekDates = getWeekDates(weekStartStr);
+  const weekRangeLabel = formatWeekRangeVN(weekStartStr);
+  const weekItems = state.boards.flatMap(b => getTasksForBoardInWeek(b, weekDates));
+  const totalTasks = weekItems.length;
+  const completedTasks = weekItems.filter(it => it.completed).length;
 
   if (format === 'mobile') {
     return `
@@ -2333,7 +3501,7 @@ function generatePosterHTML(forCapture = false) {
           ${!forCapture ? `
             <div class="lockscreen-clock-mockup">
               <div class="mockup-time">09:41</div>
-              <div class="mockup-date">Thứ Hai, 24 tháng 11</div>
+              <div class="mockup-date">${escapeHtml(formatFullDateVN(state.cursorDate || getLocalDateStr()))}</div>
               <div class="mockup-hint" style="display:inline-flex;align-items:center;gap:4px;">${sketchyHtml('clock', { size: 12, accent: isDark ? '#52525b' : '#fef08a', animate: false })} Vị trí đồng hồ màn hình khóa (sẽ để trống khi tải ảnh)</div>
             </div>
           ` : `
@@ -2344,8 +3512,8 @@ function generatePosterHTML(forCapture = false) {
         <!-- Bottom 2/3: Full Schedule Area containing all boards -->
         <div class="poster-schedule-area">
           <div class="text-center pb-2 mb-2 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-            <h2 class="poster-title" style="font-size: 1.1rem; font-weight: 900; margin: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.5px;">
-              Lịch Tuần Của Tôi
+            <h2 class="poster-title" style="font-size: 1.05rem; font-weight: 900; margin: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.5px;">
+              Lịch Tuần ${escapeHtml(weekRangeLabel)}
             </h2>
             <div class="flex items-center justify-center gap-2 mt-1">
               <span style="font-size: 0.68rem; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 1.5px 8px; border-radius: 9999px;">
@@ -2356,7 +3524,7 @@ function generatePosterHTML(forCapture = false) {
 
           <!-- Boards Container (2 columns grid for Mon-Sun) -->
           <div class="poster-boards-wrap">
-            ${renderPosterBoards(isDark)}
+            ${renderPosterBoards(isDark, weekDates)}
           </div>
         </div>
 
@@ -2373,8 +3541,8 @@ function generatePosterHTML(forCapture = false) {
 
       <!-- Poster Header -->
       <div class="text-center pb-2.5 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-        <h2 class="poster-title" style="font-size: 1.25rem; font-weight: 900; margin: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.5px;">
-          Lịch Tuần Của Tôi
+        <h2 class="poster-title" style="font-size: 1.2rem; font-weight: 900; margin: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.5px;">
+          Lịch Tuần ${escapeHtml(weekRangeLabel)}
         </h2>
         <div class="flex items-center justify-center gap-2 mt-1">
           <span style="font-size: 0.72rem; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 1.5px 8px; border-radius: 9999px;">
@@ -2385,7 +3553,7 @@ function generatePosterHTML(forCapture = false) {
 
       <!-- Boards Container -->
       <div class="poster-boards-wrap">
-        ${renderPosterBoards(isDark)}
+        ${renderPosterBoards(isDark, weekDates)}
       </div>
 
     </div>
@@ -2471,7 +3639,7 @@ async function downloadPosterImage() {
     const dataURL = canvas.toDataURL('image/png');
     const a = document.createElement('a');
     const formatName = posterConfig.format === 'mobile' ? 'dien-thoai-9-16' : (posterConfig.format === 'desktop' ? 'may-tinh-16-9' : 'so-tay-tuan');
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = getWeekStartStr(state.cursorDate);
     a.href = dataURL;
     a.download = `thoi-gian-bieu-${formatName}-${dateStr}.png`;
     document.body.appendChild(a);
@@ -2716,6 +3884,11 @@ function resolveBoardIdForQuery(boardQuery) {
     const todayBoard = state.boards.find(b => isBoardMatchingDay(b.title));
     if (todayBoard) return todayBoard.id;
   }
+  if (q.includes('hôm qua') || q === 'yesterday') {
+    const yestIdx = (new Date().getDay() + 6) % 7;
+    const yestBoard = state.boards.find(b => isBoardMatchingDay(b.title, yestIdx));
+    if (yestBoard) return yestBoard.id;
+  }
   if (q.includes('ngày mai') || q.includes('mai') || q === 'tomorrow') {
     const tomorrowIdx = (new Date().getDay() + 1) % 7;
     const tmrBoard = state.boards.find(b => isBoardMatchingDay(b.title, tomorrowIdx));
@@ -2737,6 +3910,19 @@ function resolveBoardIdForQuery(boardQuery) {
   return state.boards[0].id;
 }
 
+function resolveDateForQuery(params = {}) {
+  if (isValidDateStr(params.date)) return params.date;
+  const todayStr = getLocalDateStr();
+  const q = String(params.board || params.boardId || '').toLowerCase().trim();
+  if (q.includes('hôm qua') || q === 'yesterday') return addDays(todayStr, -1);
+  if (q.includes('ngày mai') || q.includes('mai') || q === 'tomorrow') return addDays(todayStr, 1);
+  if (q.includes('hôm nay') || q === 'today' || !q) return todayStr;
+  const boardId = resolveBoardIdForQuery(params.board || params.boardId);
+  const board = state.boards.find(b => b.id === boardId);
+  const weekDates = getWeekDates(getWeekStartStr(state.cursorDate || todayStr));
+  return getDateForBoardInWeek(board, weekDates) || state.cursorDate || todayStr;
+}
+
 function suggestStickerForText(text = '', category = '') {
   const s = `${text} ${category}`.toLowerCase();
   const findUrl = (id) => (IRASUTOYA_ICONS.find(i => i.id === id) || {}).url || IRASUTOYA_ICONS[0].url;
@@ -2752,10 +3938,20 @@ function suggestStickerForText(text = '', category = '') {
 }
 
 window.ScheduleAPI = {
-  getState: () => ({ boards: state.boards, tasks: state.tasks }),
+  getState: () => ({ boards: state.boards, tasks: state.tasks, history: state.history }),
+  getViewContext: () => ({
+    viewMode: state.viewMode,
+    cursorDate: state.cursorDate,
+    weekStart: getWeekStartStr(state.cursorDate),
+    today: getLocalDateStr()
+  }),
+  getTasksForDate: (dateStr = getLocalDateStr(), opts = {}) => getTasksForDate(dateStr, opts),
+  setViewMode,
+  jumpToDate,
   getExportPayload: () => ({
     boards: state.boards,
     tasks: state.tasks,
+    history: state.history,
     deviceMode: isMobileViewport() ? 'mobile' : 'desktop',
     layout: state.layout,
     theme: localStorage.getItem(LS_KEYS.THEME) || 'light',
@@ -2771,6 +3967,7 @@ window.ScheduleAPI = {
     if (!data || !Array.isArray(data.boards) || !Array.isArray(data.tasks)) return false;
     state.boards = data.boards;
     state.tasks = data.tasks;
+    state.history = data.history && typeof data.history === 'object' ? data.history : { version: 1 };
     applyLayoutUI(data.layout || 'columns');
     if (data.theme) {
       localStorage.setItem(LS_KEYS.THEME, data.theme);
@@ -2784,9 +3981,10 @@ window.ScheduleAPI = {
     if (data.preferences && window.StudioModules?.applyPreferences) {
       window.StudioModules.applyPreferences(data.preferences);
     }
-    cleanLegacyLabels();
+    normalizeScheduleData(data.updatedAt || Date.now());
     localStorage.setItem(LS_KEYS.BOARDS, JSON.stringify(state.boards));
     localStorage.setItem(LS_KEYS.TASKS, JSON.stringify(state.tasks));
+    localStorage.setItem(LS_KEYS.HISTORY, JSON.stringify(state.history));
     localStorage.setItem(LS_KEYS.MODE, isMobileViewport() ? 'mobile' : 'desktop');
     if (ownerId) {
       localStorage.setItem(LS_KEYS.DATA_OWNER, String(ownerId));
@@ -2794,7 +3992,7 @@ window.ScheduleAPI = {
     localStorage.setItem('schedule_last_saved_at', String(data.updatedAt || Date.now()));
     localStorage.setItem('schedule_sync_banner_dismissed', '1');
     if (state.boards.length > 0 && !state.boards.some(b => b.id === state.activeMobileBoardId)) {
-      state.activeMobileBoardId = findTodayBoardId();
+      state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
     }
     renderAll();
     setupMigrationBanner();
@@ -2811,11 +4009,16 @@ window.ScheduleAPI = {
   resetToDefaultView: (ownerId = 'guest') => {
     state.boards = JSON.parse(JSON.stringify(DEFAULT_BOARDS));
     state.tasks = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+    state.history = { version: 1 };
+    state.viewMode = 'week';
+    state.cursorDate = getLocalDateStr();
     state.filterStatus = 'all';
     state.searchQuery = '';
-    state.activeMobileBoardId = findTodayBoardId();
+    normalizeScheduleData(Date.now());
+    state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
     localStorage.removeItem(LS_KEYS.BOARDS);
     localStorage.removeItem(LS_KEYS.TASKS);
+    localStorage.removeItem(LS_KEYS.HISTORY);
     localStorage.removeItem(LS_KEYS.MODE);
     localStorage.removeItem(LS_KEYS.STREAK);
     localStorage.removeItem(LS_KEYS.LAYOUT);
@@ -2857,7 +4060,10 @@ window.ScheduleAPI = {
     hydrateSketchy(document);
   },
   createTask: (params = {}) => {
-    const boardId = resolveBoardIdForQuery(params.board || params.boardId || 'hôm nay');
+    const targetDate = resolveDateForQuery(params);
+    let boardId = isValidDateStr(params.date) && hasAnyDayNamedBoard()
+      ? (findBoardForDate(targetDate)?.id || resolveBoardIdForQuery(params.board || params.boardId || 'hôm nay'))
+      : resolveBoardIdForQuery(params.board || params.boardId || 'hôm nay');
     const board = state.boards.find(b => b.id === boardId);
     const title = (params.title || 'Ghi chú mới').trim();
     const startTime = params.startTime || getCurrentHHMM();
@@ -2875,6 +4081,7 @@ window.ScheduleAPI = {
         }))
       : [];
 
+    const repeatWeekly = Boolean(params.repeatWeekly);
     const newTask = {
       id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
       boardId,
@@ -2889,7 +4096,10 @@ window.ScheduleAPI = {
       youtubeUrl: params.youtubeUrl || '',
       remindMinutes: Number(params.remindMinutes) || 0,
       subtasks,
-      isHabit: Boolean(params.isHabit),
+      isHabit: Boolean(params.isHabit) || repeatWeekly,
+      date: repeatWeekly ? null : targetDate,
+      repeatWeekly,
+      ...(repeatWeekly ? { effectiveFrom: getWeekStartStr(targetDate), completedDates: {}, subtasksDoneByDate: {} } : {}),
       completed: false,
       createdAt: Date.now()
     };
@@ -2897,18 +4107,28 @@ window.ScheduleAPI = {
     state.tasks.push(newTask);
     saveData();
     renderAll();
-    return { task: newTask, boardTitle: board ? board.title : '' };
+    return { task: newTask, boardTitle: board ? board.title : '', date: targetDate };
   },
-  completeTask: (query) => {
+  completeTask: (query, dateStr = null) => {
     if (!query) return null;
     const q = String(query).toLowerCase().trim();
-    const match = state.tasks.find(t => !t.completed && t.title.toLowerCase().includes(q));
-    if (!match) return null;
-    match.completed = true;
-    recordStreakCompletion();
-    saveData();
-    renderAll();
-    return match;
+    const targetDate = isValidDateStr(dateStr) ? dateStr : (state.cursorDate || getLocalDateStr());
+    let items = getTasksForDate(targetDate);
+    let matchItem = items.find(it => !it.completed && (it.viewTask.title || '').toLowerCase().includes(q));
+
+    if (!matchItem) {
+      const todayStr = getLocalDateStr();
+      items = getTasksForDate(todayStr);
+      matchItem = items.find(it => !it.completed && (it.viewTask.title || '').toLowerCase().includes(q));
+      if (!matchItem) {
+        const active = getActivePeriodItems();
+        matchItem = active.find(it => !it.completed && (it.viewTask.title || '').toLowerCase().includes(q));
+      }
+    }
+    if (!matchItem) return null;
+
+    toggleTaskComplete(matchItem.task.id, matchItem.dateStr);
+    return matchItem.viewTask;
   },
   createBoard: (title, color = '#c084fc') => {
     if (!title) return null;

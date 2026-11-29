@@ -667,6 +667,7 @@ function createTanasServer(dataDir = DATA_DIR) {
             layout: body.layout || 'columns',
             streak: body.streak || null,
             preferences: incomingPrefs,
+            history: body.history && typeof body.history === 'object' ? body.history : null,
             updatedAt: Number(body.updatedAt) || Date.now()
           });
           return sendJson(res, 200, {

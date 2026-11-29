@@ -540,10 +540,12 @@
     if (!window.ScheduleAPI) return;
     window.ScheduleAPI.refreshUI();
 
-    const { boards, tasks } = window.ScheduleAPI.getState();
     const now = new Date();
     const nowMins = now.getHours() * 60 + now.getMinutes();
     const todayDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayItems = typeof window.ScheduleAPI.getTasksForDate === 'function'
+      ? window.ScheduleAPI.getTasksForDate(todayDate)
+      : [];
 
     let notifiedMap = {};
     try {
@@ -552,27 +554,22 @@
     } catch (_) {}
 
     let changed = false;
-    tasks.forEach(task => {
-      if (task.completed || !task.remindMinutes || Number(task.remindMinutes) <= 0) return;
-      const board = boards.find(b => b.id === task.boardId);
-      // Only remind if board is today (or no day-named boards exist)
-      const anyDay = boards.some(b => {
-        const lower = (b.title || '').toLowerCase();
-        return ['thứ hai', 'thứ 2', 'thứ ba', 'thứ 3', 'thứ tư', 'thứ 4', 'thứ năm', 'thứ 5', 'thứ sáu', 'thứ 6', 'thứ bảy', 'thứ 7', 'chủ nhật'].some(d => lower.includes(d));
-      });
-      if (anyDay && board && !window.ScheduleAPI.isBoardMatchingDay(board.title)) return;
+    todayItems.forEach(item => {
+      const task = item.task;
+      const vTask = item.viewTask || task;
+      if (item.completed || !vTask.remindMinutes || Number(vTask.remindMinutes) <= 0) return;
 
-      const startMins = parseHHMMToMinutes(task.startTime);
+      const startMins = parseHHMMToMinutes(vTask.startTime);
       if (startMins === null) return;
-      const triggerAt = startMins - Number(task.remindMinutes);
+      const triggerAt = startMins - Number(vTask.remindMinutes);
 
       if (nowMins >= triggerAt && nowMins <= startMins + 1 && !notifiedMap[task.id]) {
         notifiedMap[task.id] = true;
         changed = true;
         playGentleChime();
-        const msg = Number(task.remindMinutes) === 1
-          ? `Đến giờ: ${task.title} (${task.startTime})`
-          : `Sắp tới giờ (${task.startTime}): ${task.title}`;
+        const msg = Number(vTask.remindMinutes) === 1
+          ? `Đến giờ: ${vTask.title} (${vTask.startTime})`
+          : `Sắp tới giờ (${vTask.startTime}): ${vTask.title}`;
         window.ScheduleAPI.showToast(`🔔 ${msg}`, 6000);
         sendScheduleNotification('Nhắc Lịch Thời Gian Biểu', msg);
       }
@@ -587,17 +584,24 @@
   const AI_TOOLS = [
     {
       name: 'get_schedule',
-      description: 'Lấy thời gian hiện tại và toàn bộ danh sách bảng, công việc, ghi chú hiện có của người dùng.',
-      parameters: { type: 'object', properties: {} }
+      description: 'Lấy thời gian hiện tại, chế độ xem (Ngày/Tuần/Tháng), và danh sách công việc theo ngày cụ thể hoặc ngày đang xem (có cả lịch sử quá khứ).',
+      parameters: {
+        type: 'object',
+        properties: {
+          date: { type: 'string', description: 'Ngày cần xem định dạng YYYY-MM-DD (tùy chọn, mặc định lấy ngày đang xem hoặc hôm nay).' }
+        }
+      }
     },
     {
       name: 'add_note_or_task',
-      description: 'Thêm một công việc mới hoặc ghi chú nhanh vào thời gian biểu. Dùng khi người dùng muốn ghi chú, thêm lịch học, nhắc việc mới.',
+      description: 'Thêm một công việc mới hoặc ghi chú nhanh vào thời gian biểu. Dùng khi người dùng muốn ghi chú, thêm lịch học, nhắc việc mới (có thể gắn ngày cụ thể hoặc lặp hàng tuần).',
       parameters: {
         type: 'object',
         properties: {
           title: { type: 'string', description: 'Tên công việc hoặc nội dung ghi chú ngắn gọn.' },
-          board: { type: 'string', description: 'Tên ngày/bảng, ví dụ: "hôm nay", "ngày mai", "Thứ Hai", "Thứ Ba", "Chủ Nhật"... Mặc định là hôm nay.' },
+          board: { type: 'string', description: 'Tên ngày/bảng, ví dụ: "hôm nay", "hôm qua", "ngày mai", "Thứ Hai", "Thứ Ba", "Chủ Nhật"... Mặc định là hôm nay.' },
+          date: { type: 'string', description: 'Ngày cụ thể YYYY-MM-DD nếu người dùng chỉ rõ ngày.' },
+          repeatWeekly: { type: 'boolean', description: 'True nếu muốn lặp lại hàng tuần cố định.' },
           startTime: { type: 'string', description: 'Giờ bắt đầu định dạng HH:MM (24h), ví dụ "20:00".' },
           endTime: { type: 'string', description: 'Giờ kết thúc định dạng HH:MM (24h), ví dụ "21:30".' },
           category: { type: 'string', description: 'Một trong: "Học bài", "Công việc", "Thể thao", "Sáng tạo & Chill", "Ăn uống & Nghỉ ngơi", "Mục tiêu quan trọng", "Việc cá nhân".' },
@@ -616,7 +620,8 @@
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Từ khóa hoặc tên công việc cần đánh dấu hoàn thành.' }
+          query: { type: 'string', description: 'Từ khóa hoặc tên công việc cần đánh dấu hoàn thành.' },
+          date: { type: 'string', description: 'Ngày thực hiện YYYY-MM-DD (tùy chọn, mặc định là ngày đang xem hoặc hôm nay).' }
         },
         required: ['query']
       }
@@ -717,14 +722,16 @@
 
   function buildSystemInstruction() {
     const timeInfo = window.ScheduleAPI?.getCurrentTimeInfo() || { date: '', weekday: '', time: '' };
+    const viewCtx = window.ScheduleAPI?.getViewContext?.() || { viewMode: 'week', cursorDate: timeInfo.date };
     const stateSnap = window.ScheduleAPI?.getState() || { boards: [], tasks: [] };
     const boardSummary = stateSnap.boards.map(b => b.title).join(', ');
     return [
       'Bạn là Trợ Lý AI thân thiện, thông minh tích hợp trong ứng dụng Thời Gian Biểu Tanas.',
       `Thời điểm hiện tại: ${timeInfo.weekday}, ngày ${timeInfo.date}, lúc ${timeInfo.time}.`,
+      `Người dùng đang xem chế độ: ${viewCtx.viewMode} (mốc ngày: ${viewCtx.cursorDate}).`,
       `Các bảng hiện có: ${boardSummary}.`,
       'Khả năng của bạn:',
-      '- Trò chuyện, lên kế hoạch học tập/làm việc, góp ý sắp xếp thời gian biểu.',
+      '- Trò chuyện, lên kế hoạch học tập/làm việc, xem lại lịch sử quá khứ theo ngày/tuần/tháng.',
       '- Khi người dùng yêu cầu GHI CHÚ, LÊN LỊCH, THÊM VIỆC hoặc ĐÁNH DẤU XONG: hãy gọi tool `add_note_or_task` hoặc `complete_task` ngay lập tức.',
       '- Khi người dùng yêu cầu MỞ NHẠC, BẬT NHẠC CHILL, TIẾNG MƯA, SÓNG BIỂN hoặc PHÁT YOUTUBE: hãy gọi tool `control_music` (`play_ambient` cho nhạc offline mượt 100%, hoặc `play_youtube` nếu người dùng đưa link YouTube hoặc muốn YouTube).',
       '- Khi người dùng muốn BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
@@ -736,32 +743,42 @@
     switch (name) {
       case 'get_schedule': {
         const info = window.ScheduleAPI.getCurrentTimeInfo();
-        const { boards, tasks } = window.ScheduleAPI.getState();
+        const viewCtx = window.ScheduleAPI.getViewContext ? window.ScheduleAPI.getViewContext() : { viewMode: 'week', cursorDate: info.date };
+        const { boards } = window.ScheduleAPI.getState();
+        const targetDate = args.date || viewCtx.cursorDate || info.date;
+        const dayItems = window.ScheduleAPI.getTasksForDate
+          ? window.ScheduleAPI.getTasksForDate(targetDate)
+          : [];
         return {
           ok: true,
           now: info,
+          viewContext: viewCtx,
+          targetDate,
           boards: boards.map(b => ({ id: b.id, title: b.title })),
-          tasks: tasks.map(t => ({
-            id: t.id,
-            board: (boards.find(b => b.id === t.boardId) || {}).title || t.boardId,
-            title: t.title,
-            startTime: t.startTime,
-            endTime: t.endTime,
-            completed: t.completed,
-            notes: t.notes || ''
+          tasks: dayItems.map(it => ({
+            id: it.task.id,
+            date: it.dateStr,
+            board: it.board ? it.board.title : it.viewTask.boardId,
+            title: it.viewTask.title,
+            startTime: it.viewTask.startTime,
+            endTime: it.viewTask.endTime,
+            completed: it.completed,
+            repeatWeekly: !it.task.date,
+            notes: it.viewTask.notes || ''
           }))
         };
       }
       case 'add_note_or_task': {
         const created = window.ScheduleAPI.createTask(args);
+        const dateNote = created.task.date ? ` (${created.task.date})` : ' (lặp hàng tuần)';
         return {
           ok: true,
-          actionLabel: `Đã ghi vào ${created.boardTitle}: "${created.task.title}" (${created.task.startTime} - ${created.task.endTime})`,
+          actionLabel: `Đã ghi vào ${created.boardTitle}${dateNote}: "${created.task.title}" (${created.task.startTime} - ${created.task.endTime})`,
           task: created.task
         };
       }
       case 'complete_task': {
-        const updated = window.ScheduleAPI.completeTask(args.query);
+        const updated = window.ScheduleAPI.completeTask(args.query, args.date || null);
         if (!updated) {
           return { ok: false, error: `Không tìm thấy việc chưa hoàn thành khớp với "${args.query}"` };
         }

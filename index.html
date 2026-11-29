@@ -150,8 +150,60 @@
     </div>
   </header>
 
+  <!-- Calendar View Mode (Ngày / Tuần / Tháng) & Past History Navigation -->
+  <section id="calendar-nav-section" class="max-w-7xl mx-auto px-3 pt-3 sm:px-4 sm:pt-4 no-print">
+    <div class="sketch-box bg-white dark:bg-stone-900 px-3 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-2 relative">
+      <div class="flex flex-wrap items-center justify-between gap-2 md:gap-3">
+
+        <!-- View Mode Switcher: Ngày / Tuần (mặc định) / Tháng -->
+        <div class="order-1 flex items-center gap-1 bg-stone-100 dark:bg-stone-800 p-1 rounded-xl border-2 border-stone-800 dark:border-stone-300 flex-shrink-0" role="tablist" aria-label="Chế độ xem thời gian">
+          <button type="button" data-view-mode="day" class="btn-view-mode px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold text-stone-600 dark:text-stone-300 transition">Ngày</button>
+          <button type="button" data-view-mode="week" class="btn-view-mode px-2.5 sm:px-3 py-1 rounded-lg text-xs font-black bg-pink-300 text-stone-900 border border-stone-800 shadow-[1.5px_1.5px_0px_#292524] transition">Tuần</button>
+          <button type="button" data-view-mode="month" class="btn-view-mode px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold text-stone-600 dark:text-stone-300 transition">Tháng</button>
+        </div>
+
+        <!-- Today Button (stays on top row on mobile, moves to right end on md+) -->
+        <button type="button" id="btn-nav-today" class="order-2 md:order-3 btn-cute bg-emerald-200 hover:bg-emerald-300 text-stone-900 text-xs font-black px-2.5 py-1.5 flex-shrink-0" title="Quay về hôm nay / tuần hiện tại">
+          <span data-sketchy="history" data-size="14" data-accent="#bbf7d0"></span>
+          <span>Hôm nay</span>
+        </button>
+
+        <!-- Period Navigation (Full second row on mobile, inline on md+) -->
+        <div class="order-3 md:order-2 w-full md:w-auto md:flex-1 flex items-center justify-between md:justify-end gap-1.5 min-w-0">
+          <button type="button" id="btn-nav-prev" class="btn-cute bg-stone-100 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 p-2 sm:px-2.5 sm:py-1.5 flex-shrink-0" title="Lùi lại (quá khứ)">
+            <span data-sketchy="chevron-left" data-size="15"></span>
+          </button>
+
+          <div class="relative flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-300 bg-amber-50/80 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 transition cursor-pointer min-w-0 max-w-full" title="Bấm để chọn ngày/tháng muốn xem lại">
+            <span data-sketchy="calendar" data-size="15" data-accent="#fef08a" class="flex-shrink-0"></span>
+            <span id="calendar-period-label" class="text-xs sm:text-sm font-black text-stone-800 dark:text-stone-100 truncate">Tuần này</span>
+            <span id="calendar-relative-badge" class="hidden min-[400px]:inline-flex text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-200 text-emerald-900 border border-stone-800 flex-shrink-0">Hiện tại</span>
+            <input type="date" id="input-jump-date" aria-label="Chọn ngày để xem" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full">
+            <input type="month" id="input-jump-month" aria-label="Chọn tháng để xem" class="hidden absolute inset-0 opacity-0 cursor-pointer w-full h-full">
+          </div>
+
+          <button type="button" id="btn-nav-next" class="btn-cute bg-stone-100 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 p-2 sm:px-2.5 sm:py-1.5 flex-shrink-0" title="Tiến tới">
+            <span data-sketchy="chevron-right" data-size="15"></span>
+          </button>
+        </div>
+
+      </div>
+
+      <!-- Contextual Past History Notice Banner (shown when browsing past dates/weeks/months) -->
+      <div id="calendar-history-banner" class="hidden pt-2 border-t border-dashed border-amber-400 dark:border-amber-700 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-1.5 text-amber-800 dark:text-amber-200 font-bold min-w-0">
+          <span data-sketchy="history" data-size="14" data-accent="#fde68a" class="flex-shrink-0"></span>
+          <span id="calendar-history-text" class="truncate">Đang xem dữ liệu trong quá khứ.</span>
+        </div>
+        <button type="button" id="btn-history-back-now" class="text-[11px] font-black text-pink-700 dark:text-pink-300 hover:underline flex-shrink-0">
+          Quay về hiện tại →
+        </button>
+      </div>
+    </div>
+  </section>
+
   <!-- Filter & Sticky Progress Bar -->
-  <section class="max-w-7xl mx-auto px-3 pt-4 pb-1.5 sm:px-4 sm:pt-4 sm:pb-2">
+  <section class="max-w-7xl mx-auto px-3 pt-3 pb-1.5 sm:px-4 sm:pt-3.5 sm:pb-2">
     <div class="sketch-box bg-white dark:bg-stone-900 p-3 sm:p-4 flex flex-col md:flex-row items-center justify-between gap-3 sm:gap-4 relative">
       
       <!-- Washi tape on progress banner -->
@@ -195,7 +247,7 @@
         </select>
 
         <!-- View layout toggles -->
-        <div class="flex items-center gap-1 bg-stone-100 dark:bg-stone-800 p-1 rounded-xl border-2 border-stone-800 dark:border-stone-300 flex-shrink-0">
+        <div id="layout-toggle-group" class="flex items-center gap-1 bg-stone-100 dark:bg-stone-800 p-1 rounded-xl border-2 border-stone-800 dark:border-stone-300 flex-shrink-0">
           <button id="btn-layout-columns" class="p-1.5 sm:p-1 rounded-lg bg-pink-200 text-stone-900 border border-stone-800 shadow-sm" title="Xem từng ngày / dạng bảng trượt">
             <span data-sketchy="columns" data-size="16"></span>
           </button>
@@ -263,6 +315,33 @@
           <select id="task-board-id" required class="w-full px-3.5 py-2 rounded-xl border-2 border-stone-800 dark:border-stone-300 bg-stone-50 dark:bg-stone-800 text-sm font-bold focus:ring-2 focus:ring-pink-400 focus:outline-none">
             <!-- Dynamic board options -->
           </select>
+        </div>
+
+        <!-- Date & Weekly Recurrence Selector -->
+        <div class="p-3 rounded-2xl border-2 border-stone-800 dark:border-stone-400 bg-sky-50/70 dark:bg-sky-950/25 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-bold text-stone-700 dark:text-stone-200 flex items-center gap-1.5">
+              <span data-sketchy="calendar" data-size="14" data-accent="#bae6fd"></span>
+              <span>Ngày áp dụng &amp; Lặp lại</span>
+            </label>
+            <div class="inline-flex rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-white dark:bg-stone-900 p-0.5 text-[11px] font-bold">
+              <button type="button" data-recurrence="single" class="btn-task-recurrence px-2.5 py-1 rounded-lg bg-pink-300 text-stone-900 font-black transition">Chỉ ngày này</button>
+              <button type="button" data-recurrence="weekly" class="btn-task-recurrence px-2.5 py-1 rounded-lg text-stone-600 dark:text-stone-300 transition">Lặp hàng tuần</button>
+            </div>
+          </div>
+          <input type="hidden" id="task-repeat-weekly" value="0">
+          <input type="hidden" id="task-context-date" value="">
+          <div id="task-date-picker-wrap" class="flex flex-wrap items-center gap-2">
+            <input type="date" id="task-date" class="flex-1 min-w-[150px] px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-300 bg-white dark:bg-stone-900 text-xs font-bold focus:ring-2 focus:ring-pink-400 focus:outline-none">
+            <span id="task-date-weekday-hint" class="text-[11px] font-bold text-sky-800 dark:text-sky-200 px-2.5 py-1 rounded-lg bg-white/85 dark:bg-stone-800 border border-sky-300 dark:border-sky-700"></span>
+          </div>
+          <div id="task-weekly-info-wrap" class="hidden space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+              <span class="font-bold text-stone-600 dark:text-stone-300">Bắt đầu lặp từ ngày:</span>
+              <input type="date" id="task-effective-from" class="px-2.5 py-1 rounded-lg border border-stone-400 dark:border-stone-600 bg-white dark:bg-stone-900 text-xs font-bold focus:outline-none">
+            </div>
+            <p class="text-[10px] text-stone-500 dark:text-stone-400 font-medium leading-snug">Tự động xuất hiện hàng tuần vào thứ đã chọn. Trạng thái ✓ hoàn thành được lưu riêng từng ngày để xem lại quá khứ chính xác.</p>
+          </div>
         </div>
 
         <!-- Task Title -->

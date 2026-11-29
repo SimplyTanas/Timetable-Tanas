@@ -512,6 +512,24 @@
         'M12.0 4.2 Q19.6 4.4 19.8 12.0 Q19.6 19.6 12.0 19.8 Q4.4 19.6 4.2 12.0 Q4.4 4.4 12.0 4.2 Z',
         'M6.6 6.6 L17.4 17.4'
       ]
+    },
+    'chevron-left': {
+      paths: [
+        'M14.8 5.4 Q11.4 8.7 8.4 12.0 Q11.4 15.3 14.8 18.6'
+      ]
+    },
+    'chevron-right': {
+      paths: [
+        'M9.2 5.4 Q12.6 8.7 15.6 12.0 Q12.6 15.3 9.2 18.6'
+      ]
+    },
+    history: {
+      accent: 'M12.2 6.0 Q18.0 6.2 18.2 12.0 Q18.0 17.8 12.2 18.0 Q6.4 17.8 6.2 12.0 Q6.4 6.2 12.2 6.0 Z',
+      paths: [
+        'M5.2 9.8 Q6.6 5.0 12.2 4.9 Q18.4 5.2 18.9 12.0 Q18.4 18.8 12.0 19.1 Q7.1 19.1 5.0 15.1',
+        'M4.3 5.6 L4.6 10.3 L9.3 9.4',
+        'M12.2 8.2 L12.2 12.2 L15.1 13.9'
+      ]
     }
   };
 
@@ -643,7 +661,8 @@
     user: { name: 'Tài Khoản Cá Nhân', cat: 'work', desc: 'Hồ sơ, người dùng' },
     lock: { name: 'Ổ Khóa Bảo Mật', cat: 'work', desc: 'Đăng nhập, riêng tư' },
     logout: { name: 'Đăng Xuất', cat: 'work', desc: 'Thoát phiên làm việc' },
-    cloud: { name: 'Đám Mây Đồng Bộ', cat: 'work', desc: 'Lưu trực tuyến lên server' }
+    cloud: { name: 'Đám Mây Đồng Bộ', cat: 'work', desc: 'Lưu trực tuyến lên server' },
+    history: { name: 'Xem Lại Quá Khứ', cat: 'work', desc: 'Lịch sử ngày, tuần, tháng' }
   };
 
   // Export catalog for "Sketchy Vẽ Tay" tab in Icon Picker modal

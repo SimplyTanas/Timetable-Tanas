@@ -93,10 +93,16 @@ function createStorage(dataDir) {
         layout TEXT NOT NULL DEFAULT 'columns',
         streak_json TEXT,
         preferences_json TEXT,
+        history_json TEXT,
         updated_at INTEGER NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
     `);
+
+    const existingSchedCols = new Set(db.prepare('PRAGMA table_info(user_schedules)').all().map(c => c.name));
+    if (!existingSchedCols.has('history_json')) {
+      db.exec('ALTER TABLE user_schedules ADD COLUMN history_json TEXT');
+    }
 
     // Migrate existing SQLite users table columns cleanly if upgrading from v3.0/v3.1
     const existingCols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
@@ -135,8 +141,8 @@ function createStorage(dataDir) {
           VALUES (?, ?, ?, ?, ?)
         `);
         const insSched = db.prepare(`
-          INSERT OR REPLACE INTO user_schedules (user_id, boards_json, tasks_json, device_mode, theme, layout, streak_json, preferences_json, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT OR REPLACE INTO user_schedules (user_id, boards_json, tasks_json, device_mode, theme, layout, streak_json, preferences_json, history_json, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         for (const u of legacyUsers) {
@@ -167,6 +173,7 @@ function createStorage(dataDir) {
               sData.layout || 'columns',
               sData.streak ? JSON.stringify(sData.streak) : null,
               sData.preferences ? JSON.stringify(sData.preferences) : null,
+              sData.history ? JSON.stringify(sData.history) : null,
               Number(sData.updatedAt) || Date.now()
             );
           }
@@ -223,8 +230,8 @@ function createStorage(dataDir) {
 
     const stmtGetSchedule = db.prepare('SELECT * FROM user_schedules WHERE user_id = ?');
     const stmtUpsertSchedule = db.prepare(`
-      INSERT INTO user_schedules (user_id, boards_json, tasks_json, device_mode, theme, layout, streak_json, preferences_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO user_schedules (user_id, boards_json, tasks_json, device_mode, theme, layout, streak_json, preferences_json, history_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         boards_json = excluded.boards_json,
         tasks_json = excluded.tasks_json,
@@ -233,6 +240,7 @@ function createStorage(dataDir) {
         layout = excluded.layout,
         streak_json = excluded.streak_json,
         preferences_json = excluded.preferences_json,
+        history_json = excluded.history_json,
         updated_at = excluded.updated_at
     `);
 
@@ -391,6 +399,7 @@ function createStorage(dataDir) {
             layout: row.layout || 'columns',
             streak: row.streak_json ? JSON.parse(row.streak_json) : null,
             preferences: row.preferences_json ? JSON.parse(row.preferences_json) : {},
+            history: row.history_json ? JSON.parse(row.history_json) : null,
             updatedAt: row.updated_at
           };
         } catch (_) {
@@ -409,6 +418,7 @@ function createStorage(dataDir) {
           payload.layout || 'columns',
           payload.streak ? JSON.stringify(payload.streak) : null,
           payload.preferences ? JSON.stringify(payload.preferences) : null,
+          payload.history ? JSON.stringify(payload.history) : null,
           updatedAt
         );
         return { updatedAt };
