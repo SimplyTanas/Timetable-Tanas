@@ -1791,23 +1791,12 @@ function renderBoardColumnHtml(board, items, index, opts = {}) {
 
       <!-- Board Header -->
       <div class="px-4 pt-4 pb-2.5 border-b-2 border-stone-800 dark:border-stone-200">
-        <div class="flex items-center justify-between gap-1.5 mb-2">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
           <div class="flex items-center gap-1.5 overflow-hidden min-w-0">
             <h3 class="font-black text-sm tracking-tight truncate text-stone-800 dark:text-stone-100" title="${escapeHtml(displayTitle)}">
               ${escapeHtml(displayTitle)}
             </h3>
             <span class="board-title-icon inline-flex items-center justify-center flex-shrink-0" title="${escapeHtml(displayTitle)}">${sketchyHtml(boardMeta.key, { size: 15, accent: boardMeta.accent })}</span>
-            ${dateLabel ? `
-              <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full ${isToday ? 'bg-rose-200 text-rose-900 border border-rose-500' : (isPast ? 'bg-amber-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-400 dark:border-stone-600' : 'bg-sky-100 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 border border-sky-400 dark:border-sky-700')} flex-shrink-0">
-                ${escapeHtml(dateLabel)}
-              </span>
-            ` : ''}
-            ${isToday ? `
-              <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-rose-200 text-rose-900 border border-rose-500 flex-shrink-0">Hôm nay</span>
-            ` : ''}
-            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-800 dark:border-stone-400 text-stone-700 dark:text-stone-300 flex-shrink-0">
-              ${completedCount}/${items.length}
-            </span>
           </div>
 
           <!-- Board Actions Menu -->
@@ -1827,6 +1816,20 @@ function renderBoardColumnHtml(board, items, index, opts = {}) {
               ${sketchyHtml('trash', { size: 14 })}
             </button>
           </div>
+        </div>
+
+        <div class="flex items-center flex-wrap gap-1.5 mb-2">
+          ${dateLabel ? `
+            <span class="text-[10px] font-black px-2 py-0.5 rounded-full ${isToday ? 'bg-rose-200 text-rose-900 border border-rose-500' : (isPast ? 'bg-amber-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-400 dark:border-stone-600' : 'bg-sky-100 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 border border-sky-400 dark:border-sky-700')}">
+              ${escapeHtml(dateLabel)}
+            </span>
+          ` : ''}
+          ${isToday ? `
+            <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-200 text-rose-900 border border-rose-500">Hôm nay</span>
+          ` : ''}
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-800 dark:border-stone-400 text-stone-700 dark:text-stone-300">
+            ${completedCount}/${items.length}
+          </span>
         </div>
 
         <!-- Organic Hand-drawn Crayon Underline -->
