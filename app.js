@@ -411,6 +411,27 @@ function getBoardDayIndex(board) {
   return null;
 }
 
+const BOARD_DAY_SKETCHY = {
+  0: { key: 'sun', accent: '#fbcfe8' },       // Chủ Nhật
+  1: { key: 'pencil', accent: '#fbcfe8' },    // Thứ Hai
+  2: { key: 'book', accent: '#bae6fd' },      // Thứ Ba
+  3: { key: 'rabbit', accent: '#bbf7d0' },    // Thứ Tư
+  4: { key: 'star', accent: '#fed7aa' },      // Thứ Năm
+  5: { key: 'music', accent: '#e9d5ff' },     // Thứ Sáu
+  6: { key: 'palette', accent: '#fef08a' }    // Thứ Bảy
+};
+
+function getBoardSketchyMeta(board) {
+  const dayIdx = getBoardDayIndex(board);
+  if (dayIdx !== null && BOARD_DAY_SKETCHY[dayIdx]) return BOARD_DAY_SKETCHY[dayIdx];
+  const lower = String(board?.title || '').toLowerCase();
+  if (lower.includes('sáng')) return { key: 'sun', accent: '#fef08a' };
+  if (lower.includes('trưa')) return { key: 'coffee', accent: '#bbf7d0' };
+  if (lower.includes('chiều')) return { key: 'sparkles', accent: '#bae6fd' };
+  if (lower.includes('tối')) return { key: 'moon', accent: '#e9d5ff' };
+  return { key: 'clipboard', accent: '#fbcfe8' };
+}
+
 function getDateForBoardInWeek(board, weekDates) {
   const dayIdx = getBoardDayIndex(board);
   if (dayIdx === null || !Array.isArray(weekDates) || weekDates.length < 7) return null;
@@ -851,10 +872,22 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // --- Data Management Functions ---
+function stripLegacyAndBrokenChars(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0E\uFE0F\u200D]/gu, '')
+    .replace(/[\uD800-\uDFFF\uFFFD]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeBoardTitle(title) {
+  return stripLegacyAndBrokenChars(title);
+}
+
 function sanitizeCategoryLabel(cat) {
   if (!cat) return '';
-  return String(cat)
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '')
+  return stripLegacyAndBrokenChars(cat)
     .replace(/\b(?:dễ thương|cute)\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -863,11 +896,11 @@ function sanitizeCategoryLabel(cat) {
 function cleanLegacyLabels() {
   let dirty = false;
 
-  // Clean any legacy emoji suffixes or "cute" labels in saved boards/tasks
+  // Clean any legacy emoji suffixes, orphaned surrogates (\uFFFD), or "cute" labels in saved boards/tasks
   state.boards.forEach(board => {
-    if (board.title) {
-      const cleanedTitle = board.title.replace(/\s*[🌸☀️🍀🍊🍇🍉🥞🧸✨🎨💖🐰🐱⭐]\s*/g, '').trim();
-      if (cleanedTitle !== board.title) {
+    if (board && board.title) {
+      const cleanedTitle = sanitizeBoardTitle(board.title) || board.title.replace(/[\uD800-\uDFFF\uFFFD]/g, '').trim();
+      if (cleanedTitle && cleanedTitle !== board.title) {
         board.title = cleanedTitle;
         dirty = true;
       }
@@ -1612,6 +1645,8 @@ function renderMobileTabs() {
     const isToday = boardDateStr ? boardDateStr === todayStr : isBoardMatchingDay(board.title);
     const taskCount = getTasksForBoardInWeek(board, weekDates).length;
     const shortDate = boardDateStr ? formatShortDateVN(boardDateStr) : '';
+    const displayTitle = sanitizeBoardTitle(board.title) || board.title;
+    const boardMeta = getBoardSketchyMeta({ ...board, title: displayTitle });
 
     return `
       <button 
@@ -1625,7 +1660,8 @@ function renderMobileTabs() {
         }"
       >
         <span class="w-2.5 h-2.5 rounded-full border border-stone-800 flex-shrink-0" style="background-color: ${board.color}"></span>
-        <span>${escapeHtml(board.title)}${shortDate ? ` · ${shortDate}` : ''}</span>
+        <span>${escapeHtml(displayTitle)}${shortDate ? ` · ${shortDate}` : ''}</span>
+        <span class="inline-flex items-center flex-shrink-0">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
         ${isToday ? '<span class="w-1.5 h-1.5 rounded-full bg-rose-600 flex-shrink-0" title="Hôm nay"></span>' : ''}
         <span class="text-[10px] px-1.5 py-0.2 rounded-full border border-stone-800 ${isActive ? 'bg-white text-stone-900' : 'bg-stone-200 dark:bg-stone-700'}">${taskCount}</span>
       </button>
@@ -1744,6 +1780,8 @@ function renderBoardColumnHtml(board, items, index, opts = {}) {
   const extraClass = opts.extraClass || '';
   const modalDateParam = boardDateStr || state.cursorDate || todayStr;
   const emptyText = opts.emptyText || (isPast ? 'Không có công việc trong ngày này' : 'Chưa có công việc');
+  const displayTitle = sanitizeBoardTitle(board.title) || board.title;
+  const boardMeta = getBoardSketchyMeta({ ...board, title: displayTitle });
 
   return `
     <div class="board-column sketch-box ${isToday ? 'is-today-board' : ''} ${isPast ? 'is-past-board' : ''} ${extraClass}" data-board-id="${board.id}" data-board-date="${boardDateStr || ''}" ondragover="handleBoardDragOver(event)" ondragenter="handleBoardDragEnter(event, '${board.id}')" ondragleave="handleBoardDragLeave(event)" ondrop="handleBoardDrop(event, '${board.id}', '${boardDateStr || ''}')">
@@ -1755,9 +1793,10 @@ function renderBoardColumnHtml(board, items, index, opts = {}) {
       <div class="px-4 pt-4 pb-2.5 border-b-2 border-stone-800 dark:border-stone-200">
         <div class="flex items-center justify-between gap-1.5 mb-2">
           <div class="flex items-center gap-1.5 overflow-hidden min-w-0">
-            <h3 class="font-black text-sm tracking-tight truncate text-stone-800 dark:text-stone-100" title="${escapeHtml(board.title)}">
-              ${escapeHtml(board.title)}
+            <h3 class="font-black text-sm tracking-tight truncate text-stone-800 dark:text-stone-100" title="${escapeHtml(displayTitle)}">
+              ${escapeHtml(displayTitle)}
             </h3>
+            <span class="board-title-icon inline-flex items-center justify-center flex-shrink-0" title="${escapeHtml(displayTitle)}">${sketchyHtml(boardMeta.key, { size: 15, accent: boardMeta.accent })}</span>
             ${dateLabel ? `
               <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full ${isToday ? 'bg-rose-200 text-rose-900 border border-rose-500' : (isPast ? 'bg-amber-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-400 dark:border-stone-600' : 'bg-sky-100 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 border border-sky-400 dark:border-sky-700')} flex-shrink-0">
                 ${escapeHtml(dateLabel)}
@@ -3403,7 +3442,8 @@ function setupEventListeners() {
   document.getElementById('form-board').addEventListener('submit', (e) => {
     e.preventDefault();
     const id = document.getElementById('board-id').value;
-    const title = document.getElementById('board-name').value.trim();
+    const rawTitle = document.getElementById('board-name').value.trim();
+    const title = sanitizeBoardTitle(rawTitle) || rawTitle;
     const color = document.getElementById('board-color').value;
 
     if (!title) return;
@@ -3737,6 +3777,8 @@ function renderPosterBoards(isDark, weekDates = null) {
     });
     const emptyMsg = emptyLabels[index % emptyLabels.length];
     const shortDate = boardDateStr ? ` (${formatShortDateVN(boardDateStr)})` : '';
+    const displayTitle = sanitizeBoardTitle(board.title) || board.title;
+    const boardMeta = getBoardSketchyMeta({ ...board, title: displayTitle });
 
     return `
       <div class="poster-day-card" style="border-top: 3px solid ${board.color};">
@@ -3746,7 +3788,8 @@ function renderPosterBoards(isDark, weekDates = null) {
         <div class="poster-day-header">
           <span class="flex items-center gap-1.5 poster-day-title" style="color: ${isDark ? '#f5f5f4' : '#1c1917'}; font-size: 0.78rem; font-weight: 800;">
             <span style="width: 7px; height: 7px; border-radius: 50%; background-color: ${board.color}; display: inline-block;"></span>
-            <span>${escapeHtml(board.title + shortDate)}</span>
+            <span>${escapeHtml(displayTitle + shortDate)}</span>
+            <span class="inline-flex items-center">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
           </span>
           <span class="poster-day-count" style="font-size: 0.65rem; font-weight: 800; background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'}; padding: 1px 6px; border-radius: 9999px;">
             ${items.length} việc
@@ -4298,7 +4341,7 @@ window.ScheduleAPI = {
     if (data.preferences && window.StudioModules?.applyPreferences) {
       window.StudioModules.applyPreferences(data.preferences);
     }
-    normalizeScheduleData(data.updatedAt || Date.now());
+    const remoteNormalizedDirty = normalizeScheduleData(data.updatedAt || Date.now());
     localStorage.setItem(LS_KEYS.BOARDS, JSON.stringify(state.boards));
     localStorage.setItem(LS_KEYS.TASKS, JSON.stringify(state.tasks));
     localStorage.setItem(LS_KEYS.HISTORY, JSON.stringify(state.history));
@@ -4313,6 +4356,9 @@ window.ScheduleAPI = {
     }
     renderAll();
     setupMigrationBanner();
+    if (remoteNormalizedDirty && window.TanasAuth?.getCurrentUser?.()) {
+      window.TanasAuth.queueRemoteSave();
+    }
     return true;
   },
   isGuestDataEligibleForUpload: (targetUserId) => {
