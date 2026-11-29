@@ -396,6 +396,54 @@
     return true;
   }
 
+  function openYouTubeSearchCard(rawQuery) {
+    const query = String(rawQuery || '').trim();
+    if (!query) return false;
+    if (ambientPlaying) stopAmbientAudio();
+    openMusicWidget('youtube');
+
+    const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+    const safeQuery = query
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+    const container = document.getElementById('yt-player-container');
+    const titleEl = document.getElementById('yt-current-title');
+    const extBtn = document.getElementById('btn-open-yt-external');
+    const tipEl = document.getElementById('yt-file-protocol-tip');
+
+    if (container) {
+      container.innerHTML = `
+        <div class="w-full h-full flex flex-col items-center justify-center p-3 gap-2 text-center bg-gradient-to-br from-stone-900 via-stone-950 to-rose-950/60">
+          <div class="inline-flex items-center gap-1.5 text-rose-300 font-black text-xs">
+            ${skIcon('youtube', { size: 16, accent: '#fda4af', animate: false })}
+            <span>Tìm trên YouTube: "${safeQuery}"</span>
+          </div>
+          <p class="text-[10px] text-stone-300 leading-snug max-w-[270px]">
+            Mở kết quả YouTube để chọn bài ưng ý, rồi dán link video vào ô phía trên nếu muốn phát trực tiếp trong app.
+          </p>
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
+            <a href="${searchUrl}" target="_blank" rel="noopener noreferrer" class="btn-cute bg-rose-400 hover:bg-rose-500 text-stone-900 px-3 py-1 text-[11px] font-black">Mở tìm "${safeQuery}" ↗</a>
+            <button type="button" id="btn-yt-fallback-lofi" class="px-2.5 py-1 rounded-lg border border-emerald-500 bg-emerald-900/80 hover:bg-emerald-800 text-emerald-200 text-[10px] font-bold">Nghe Lofi ngay</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('btn-yt-fallback-lofi')?.addEventListener('click', () => {
+        playYouTubeUrl('https://www.youtube.com/watch?v=jfKfPfyJRdk', 'Lofi Girl Study Radio');
+      });
+    }
+    if (titleEl) titleEl.textContent = `Tìm YouTube: ${query}`;
+    if (extBtn) {
+      extBtn.href = searchUrl;
+      extBtn.classList.remove('hidden');
+    }
+    if (tipEl) tipEl.classList.add('hidden');
+    window.ScheduleAPI?.showToast(`Đã chuẩn bị tìm YouTube: ${query}`);
+    return searchUrl;
+  }
+
   // --- Pomodoro Timer ---
   const pomo = {
     minutes: 25,
@@ -628,13 +676,14 @@
     },
     {
       name: 'control_music',
-      description: 'Mở nhạc tập trung offline (Lofi piano, tiếng mưa, sóng biển, quán cà phê), phát một đường link YouTube cụ thể, hoặc tạm dừng nhạc.',
+      description: 'Mở nhạc tập trung offline (Lofi piano, tiếng mưa, sóng biển, quán cà phê), phát một đường link YouTube cụ thể, tạo nút tìm bài hát/ca sĩ trên YouTube, hoặc tạm dừng nhạc.',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['play_ambient', 'play_youtube', 'pause'], description: 'Loại thao tác phát nhạc.' },
           preset: { type: 'string', enum: ['lofi', 'rain', 'ocean', 'focus'], description: 'Thể loại nhạc chill offline (khi action là play_ambient).' },
-          youtubeUrl: { type: 'string', description: 'Link YouTube video hoặc playlist (khi action là play_youtube). Có thể dùng link YouTube do user đưa hoặc một kênh radio lofi hợp lệ như https://www.youtube.com/watch?v=jfKfPfyJRdk.' },
+          youtubeUrl: { type: 'string', description: 'Link YouTube thật (chỉ truyền khi user đưa link hoặc là một kênh radio mẫu như https://www.youtube.com/watch?v=jfKfPfyJRdk). KHÔNG tự bịa URL.' },
+          searchQuery: { type: 'string', description: 'Tên bài hát, ca sĩ hoặc từ khóa để mở khung tìm kiếm YouTube khi user yêu cầu theo tên (ví dụ: "Sơn Tùng M-TP", "nhạc chill") mà không đưa link.' },
           title: { type: 'string', description: 'Tên hiển thị cho video/bản nhạc.' }
         },
         required: ['action']
@@ -735,7 +784,7 @@
       'Khả năng của bạn:',
       '- Trò chuyện, lên kế hoạch học tập/làm việc, xem lại lịch sử quá khứ theo ngày/tuần/tháng.',
       '- Khi người dùng yêu cầu GHI CHÚ, LÊN LỊCH, THÊM VIỆC hoặc ĐÁNH DẤU XONG: hãy gọi tool `add_note_or_task` hoặc `complete_task` ngay lập tức.',
-      '- Khi người dùng yêu cầu MỞ NHẠC, BẬT NHẠC CHILL, TIẾNG MƯA, SÓNG BIỂN hoặc PHÁT YOUTUBE: hãy gọi tool `control_music` (`play_ambient` cho nhạc offline mượt 100%, hoặc `play_youtube` nếu người dùng đưa link YouTube hoặc muốn YouTube).',
+      '- Khi người dùng yêu cầu MỞ NHẠC, BẬT NHẠC CHILL, TIẾNG MƯA, SÓNG BIỂN hoặc PHÁT YOUTUBE: hãy gọi tool `control_music` (`play_ambient` cho nhạc offline, `play_youtube` với `youtubeUrl` nếu user đưa link hoặc muốn nhạc lofi radio chung chung `https://www.youtube.com/watch?v=jfKfPfyJRdk`, hoặc `play_youtube` với `searchQuery` nếu user nêu tên ca sĩ/bài hát cụ thể như Sơn Tùng để mở khung tìm YouTube — tuyệt đối KHÔNG tự bịa URL YouTube).',
       '- Khi người dùng muốn BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
       '- Trả lời ngắn gọn, tự nhiên bằng tiếng Việt, không bịa thông tin.'
     ].join('\n');
@@ -796,11 +845,31 @@
           return { ok: true, actionLabel: 'Đã tạm dừng nhạc nền' };
         }
         if (args.action === 'play_youtube') {
-          const url = args.youtubeUrl || 'https://www.youtube.com/watch?v=jfKfPfyJRdk';
-          const ok = playYouTubeUrl(url, args.title || 'YouTube Study');
+          const searchQ = (args.searchQuery || '').trim();
+          const rawUrl = (args.youtubeUrl || '').trim();
+          if (rawUrl && parseYouTubeUrl(rawUrl)) {
+            const ok = playYouTubeUrl(rawUrl, args.title || 'YouTube Study');
+            return {
+              ok,
+              actionLabel: ok ? `Đã mở YouTube: ${args.title || rawUrl}` : 'Link YouTube không hợp lệ'
+            };
+          }
+          const queryText = searchQ || (rawUrl && !/^https?:\/\//i.test(rawUrl) ? rawUrl : (args.title || ''));
+          if (queryText) {
+            const searchUrl = openYouTubeSearchCard(queryText);
+            return {
+              ok: true,
+              openedSearch: true,
+              searchUrl,
+              note: 'Đã mở khung tìm kiếm YouTube theo từ khóa. Hãy hướng dẫn ngắn gọn cho người dùng bấm nút "Mở tìm trên YouTube ↗" hoặc dán link video vào ô phát.',
+              actionLabel: `Đã mở tìm YouTube: ${queryText}`
+            };
+          }
+          const fallbackUrl = 'https://www.youtube.com/watch?v=jfKfPfyJRdk';
+          const ok = playYouTubeUrl(fallbackUrl, args.title || 'Lofi Study Girl');
           return {
             ok,
-            actionLabel: ok ? `Đã mở YouTube: ${args.title || url}` : 'Link YouTube không hợp lệ'
+            actionLabel: ok ? `Đã mở YouTube: ${args.title || 'Lofi Study Girl'}` : 'Link YouTube không hợp lệ'
           };
         }
         const preset = args.preset || 'lofi';
@@ -1059,13 +1128,23 @@
     const model = aiConfig.model || 'gemini-3.8-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(aiConfig.apiKey)}`;
 
-    const contents = [
-      ...chatMessages.slice(-8, -1).map(m => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.text }]
-      })),
-      { role: 'user', parts: [{ text: userText }] }
-    ];
+    const contents = [];
+    for (const m of chatMessages.slice(-8, -1)) {
+      const role = m.role === 'user' ? 'user' : 'model';
+      const txt = String(m.text || '').trim();
+      if (!txt) continue;
+      if (contents.length === 0 && role !== 'user') continue;
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === role) {
+        prev.parts[0].text += `\n${txt}`;
+      } else {
+        contents.push({ role, parts: [{ text: txt }] });
+      }
+    }
+    if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+      contents.pop();
+    }
+    contents.push({ role: 'user', parts: [{ text: userText }] });
 
     const tools = [{
       functionDeclarations: AI_TOOLS.map(t => ({
@@ -1112,7 +1191,7 @@
           }
         };
       });
-      contents.push({ role: 'function', parts: responseParts });
+      contents.push({ role: 'user', parts: responseParts });
       setAIThinkingStatus('Đang hoàn tất câu trả lời...');
     }
     return 'Đã thực hiện xong!';
