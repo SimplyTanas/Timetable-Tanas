@@ -664,6 +664,8 @@
 
   let chatMessages = [];
   let currentInteractionId = null;
+  let aiActiveController = null;
+  let aiThinkingStatus = '';
 
   function loadAIConfig() {
     try {
@@ -895,12 +897,82 @@
           </div>
         </div>
       `;
-    }).join('');
+    }).join('') + (aiActiveController ? `
+      <div class="flex justify-start">
+        <div class="max-w-[90%] px-3 py-2 rounded-2xl rounded-tl-sm bg-amber-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-2 border-dashed border-stone-500 dark:border-stone-400 shadow-sm inline-flex items-center gap-2">
+          <span class="animate-spin inline-block w-3 h-3 rounded-full border-2 border-indigo-500 border-t-transparent flex-shrink-0"></span>
+          <span class="font-bold">${formatSafeChatText(aiThinkingStatus || 'Đang suy nghĩ...')}</span>
+        </div>
+      </div>
+    ` : '');
 
     container.scrollTop = container.scrollHeight;
   }
 
-  async function callGeminiInteractions(userText, actionLabels) {
+  function setAIThinkingStatus(statusText) {
+    aiThinkingStatus = statusText || 'Đang suy nghĩ...';
+    if (aiActiveController) renderChatMessages();
+  }
+
+  async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 25000, externalSignal = null) {
+    const controller = new AbortController();
+    let abortReason = null;
+
+    const onExternalAbort = () => {
+      abortReason = externalSignal?.reason || 'USER_ABORT';
+      controller.abort(abortReason);
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        const err = new Error('Đã dừng yêu cầu AI theo thao tác của bạn.');
+        err.isUserAbort = true;
+        throw err;
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    const timer = setTimeout(() => {
+      abortReason = 'TIMEOUT';
+      controller.abort('TIMEOUT');
+    }, timeoutMs);
+
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        const httpErr = new Error(`HTTP ${res.status}: ${errText.slice(0, 220)}`);
+        httpErr.status = res.status;
+        throw httpErr;
+      }
+      return await res.json();
+    } catch (err) {
+      if (err && err.isUserAbort) throw err;
+      if (controller.signal.aborted || err?.name === 'AbortError') {
+        if (abortReason === 'USER_ABORT' || externalSignal?.aborted) {
+          const stopErr = new Error('Đã dừng yêu cầu AI theo thao tác của bạn.');
+          stopErr.isUserAbort = true;
+          throw stopErr;
+        }
+        const timeoutErr = new Error(`Kết nối AI quá thời gian (${Math.round(timeoutMs / 1000)} giây). Vui lòng thử lại hoặc kiểm tra Model/mạng.`);
+        timeoutErr.isTimeout = true;
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  function safeExecuteAITool(name, args = {}) {
+    try {
+      return executeAITool(name, args || {});
+    } catch (err) {
+      return { ok: false, error: `Lỗi chạy công cụ ${name}: ${err?.message || 'Không xác định'}` };
+    }
+  }
+
+  async function callGeminiInteractions(userText, actionLabels, signal) {
     const model = aiConfig.model || 'gemini-3.8-flash';
     const tools = AI_TOOLS.map(t => ({
       type: 'function',
@@ -909,8 +981,9 @@
       parameters: t.parameters
     }));
 
-    const callEndpoint = async (payload) => {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    const callEndpoint = (payload) => fetchJsonWithTimeout(
+      'https://generativelanguage.googleapis.com/v1beta/interactions',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -918,13 +991,10 @@
           'Api-Revision': '2026-05-20'
         },
         body: JSON.stringify(payload)
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 220)}`);
-      }
-      return res.json();
-    };
+      },
+      25000,
+      signal
+    );
 
     const sysInstruction = buildSystemInstruction();
     let payload = {
@@ -960,8 +1030,9 @@
         return textParts.join('\n').trim() || (actionLabels.length ? 'Mình đã thực hiện xong rồi nhé!' : 'Đã nhận!');
       }
 
+      setAIThinkingStatus('Đang thực hiện thao tác...');
       const fnResults = fnCalls.map(fc => {
-        const out = executeAITool(fc.name, fc.arguments || {});
+        const out = safeExecuteAITool(fc.name, fc.arguments || {});
         if (out.actionLabel) actionLabels.push(out.actionLabel);
         return {
           type: 'function_result',
@@ -984,7 +1055,7 @@
     return 'Đã xử lý xong các thao tác bạn yêu cầu!';
   }
 
-  async function callGeminiClassic(userText, actionLabels) {
+  async function callGeminiClassic(userText, actionLabels, signal) {
     const model = aiConfig.model || 'gemini-3.8-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(aiConfig.apiKey)}`;
 
@@ -1005,31 +1076,34 @@
     }];
 
     for (let turn = 0; turn < 5; turn++) {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: buildSystemInstruction() }] },
-          contents,
-          tools
-        })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 220)}`);
-      }
-      const data = await res.json();
+      const data = await fetchJsonWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: buildSystemInstruction() }] },
+            contents,
+            tools
+          })
+        },
+        25000,
+        signal
+      );
       const parts = data.candidates?.[0]?.content?.parts || [];
       const fnParts = parts.filter(p => p.functionCall);
 
       if (fnParts.length === 0) {
-        return parts.map(p => p.text || '').join('').trim() || 'Mình đã thực hiện xong nhé!';
+        const visibleText = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+        const fallbackText = visibleText || parts.map(p => p.text || '').join('').trim();
+        return fallbackText || (actionLabels.length ? 'Mình đã thực hiện xong rồi nhé!' : 'Mình đã xử lý xong nhé!');
       }
 
+      setAIThinkingStatus('Đang thực hiện thao tác...');
       contents.push({ role: 'model', parts });
       const responseParts = fnParts.map(fp => {
         const fc = fp.functionCall;
-        const out = executeAITool(fc.name, fc.args || {});
+        const out = safeExecuteAITool(fc.name, fc.args || {});
         if (out.actionLabel) actionLabels.push(out.actionLabel);
         return {
           functionResponse: {
@@ -1039,11 +1113,12 @@
         };
       });
       contents.push({ role: 'function', parts: responseParts });
+      setAIThinkingStatus('Đang hoàn tất câu trả lời...');
     }
     return 'Đã thực hiện xong!';
   }
 
-  async function callOpenAICompatible(userText, actionLabels) {
+  async function callOpenAICompatible(userText, actionLabels, signal) {
     const endpoint = aiConfig.endpoint || 'https://api.openai.com/v1/chat/completions';
     const model = aiConfig.model || 'gpt-4o-mini';
 
@@ -1066,19 +1141,19 @@
     }));
 
     for (let turn = 0; turn < 5; turn++) {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${aiConfig.apiKey}`
+      const data = await fetchJsonWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${aiConfig.apiKey}`
+          },
+          body: JSON.stringify({ model, messages, tools })
         },
-        body: JSON.stringify({ model, messages, tools })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 220)}`);
-      }
-      const data = await res.json();
+        25000,
+        signal
+      );
       const msg = data.choices?.[0]?.message;
       if (!msg) throw new Error('Không nhận được phản hồi hợp lệ từ API.');
 
@@ -1087,13 +1162,14 @@
         return (msg.content || '').trim() || 'Đã xử lý xong!';
       }
 
+      setAIThinkingStatus('Đang thực hiện thao tác...');
       messages.push(msg);
       for (const tc of toolCalls) {
         let parsedArgs = {};
         try {
           parsedArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
         } catch (_) {}
-        const out = executeAITool(tc.function?.name, parsedArgs);
+        const out = safeExecuteAITool(tc.function?.name, parsedArgs);
         if (out.actionLabel) actionLabels.push(out.actionLabel);
         messages.push({
           role: 'tool',
@@ -1101,18 +1177,41 @@
           content: JSON.stringify(out)
         });
       }
+      setAIThinkingStatus('Đang hoàn tất câu trả lời...');
     }
     return 'Đã xử lý xong!';
   }
 
+  function updateAISendButtonUI(isThinking) {
+    const sendBtn = document.getElementById('btn-ai-send');
+    if (!sendBtn) return;
+    sendBtn.disabled = false;
+    if (isThinking) {
+      sendBtn.textContent = 'Dừng';
+      sendBtn.title = 'Bấm để dừng yêu cầu đang chạy';
+      sendBtn.classList.remove('bg-indigo-400', 'hover:bg-indigo-500');
+      sendBtn.classList.add('bg-rose-300', 'hover:bg-rose-400');
+    } else {
+      sendBtn.textContent = 'Gửi';
+      sendBtn.title = 'Gửi tin nhắn cho Trợ lý AI';
+      sendBtn.classList.remove('bg-rose-300', 'hover:bg-rose-400');
+      sendBtn.classList.add('bg-indigo-400', 'hover:bg-indigo-500');
+    }
+  }
+
   async function handleAISubmit(userText) {
+    if (aiActiveController) {
+      aiActiveController.abort('USER_ABORT');
+      return;
+    }
+
     const cleanText = (userText || '').trim();
     if (!cleanText) return;
 
     chatMessages.push({ role: 'user', text: cleanText });
-    renderChatMessages();
 
     if (!aiConfig.apiKey) {
+      renderChatMessages();
       document.getElementById('ai-settings-panel')?.classList.remove('hidden');
       chatMessages.push({
         role: 'assistant',
@@ -1122,44 +1221,54 @@
       return;
     }
 
-    const sendBtn = document.getElementById('btn-ai-send');
-    if (sendBtn) {
-      sendBtn.disabled = true;
-      sendBtn.textContent = '...';
-    }
+    const controller = new AbortController();
+    aiActiveController = controller;
+    aiThinkingStatus = `Đang kết nối ${aiConfig.model || 'AI'}...`;
+    updateAISendButtonUI(true);
+    renderChatMessages();
 
     const actionLabels = [];
     try {
       let reply = '';
       if (aiConfig.provider === 'openai') {
-        reply = await callOpenAICompatible(cleanText, actionLabels);
-      } else if (aiConfig.provider === 'gemini-classic') {
-        reply = await callGeminiClassic(cleanText, actionLabels);
-      } else {
+        reply = await callOpenAICompatible(cleanText, actionLabels, controller.signal);
+      } else if (aiConfig.provider === 'gemini-interactions') {
         try {
-          reply = await callGeminiInteractions(cleanText, actionLabels);
+          reply = await callGeminiInteractions(cleanText, actionLabels, controller.signal);
         } catch (err) {
-          // Graceful fallback to generateContent if custom header or Interactions endpoint fails on file:// CORS
-          const msg = String(err.message || '');
-          if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('404')) {
-            reply = await callGeminiClassic(cleanText, actionLabels);
-          } else {
-            throw err;
-          }
+          if (err && err.isUserAbort) throw err;
+          setAIThinkingStatus('Đang chuyển sang cổng Gemini chuẩn...');
+          reply = await callGeminiClassic(cleanText, actionLabels, controller.signal);
         }
+      } else {
+        reply = await callGeminiClassic(cleanText, actionLabels, controller.signal);
       }
       chatMessages.push({ role: 'assistant', text: reply, actions: actionLabels });
     } catch (error) {
-      chatMessages.push({
-        role: 'assistant',
-        text: `Không gọi được API (${error.message}). Bạn hãy kiểm tra lại API Key, Model hoặc kết nối mạng trong phần ⚙️ Cài đặt nhé!`,
-        actions: actionLabels
-      });
-    } finally {
-      if (sendBtn) {
-        sendBtn.disabled = false;
-        sendBtn.textContent = 'Gửi';
+      if (error && error.isUserAbort) {
+        chatMessages.push({
+          role: 'assistant',
+          text: actionLabels.length
+            ? 'Đã dừng phản hồi sau khi thực hiện các thao tác bên dưới.'
+            : 'Đã dừng yêu cầu trò chuyện.',
+          actions: actionLabels
+        });
+      } else {
+        const extraHint = String(error?.message || '').includes('404')
+          ? ' (Model hiện tại không tìm thấy — bạn thử chọn hoặc nhập model khác như `gemini-2.5-flash` trong ⚙️ Cài đặt nhé!)'
+          : '';
+        chatMessages.push({
+          role: 'assistant',
+          text: `Không gọi được API (${error?.message || 'Lỗi kết nối'}). Bạn hãy kiểm tra lại API Key, Model hoặc kết nối mạng trong phần ⚙️ Cài đặt nhé!${extraHint}`,
+          actions: actionLabels
+        });
       }
+    } finally {
+      if (aiActiveController === controller) {
+        aiActiveController = null;
+        aiThinkingStatus = '';
+      }
+      updateAISendButtonUI(false);
       renderChatMessages();
     }
   }
@@ -1173,7 +1282,9 @@
       ambientPreset: currentAmbientPreset || 'lofi',
       musicVolume: Number.isFinite(volume) ? volume : 45,
       pomoMinutes: Math.max(1, Math.min(180, Number(pomo.minutes) || 25)),
-      aiProvider: aiConfig.provider === 'openai' ? 'openai' : 'gemini',
+      aiProvider: ['openai', 'gemini-classic', 'gemini-interactions'].includes(aiConfig.provider)
+        ? aiConfig.provider
+        : 'gemini',
       aiEndpoint: aiConfig.endpoint || 'https://api.openai.com/v1/chat/completions',
       aiModel: aiConfig.model || 'gemini-3.8-flash'
     };
@@ -1235,7 +1346,10 @@
     }
 
     if (prefs.aiProvider || prefs.aiModel || prefs.aiEndpoint || Object.prototype.hasOwnProperty.call(prefs, 'aiApiKey')) {
-      const provider = prefs.aiProvider === 'openai' ? 'openai' : (aiConfig.provider || 'gemini');
+      const allowedProviders = ['gemini', 'gemini-classic', 'gemini-interactions', 'openai'];
+      const provider = allowedProviders.includes(prefs.aiProvider)
+        ? prefs.aiProvider
+        : (allowedProviders.includes(aiConfig.provider) ? aiConfig.provider : 'gemini');
       const nextKey = Object.prototype.hasOwnProperty.call(prefs, 'aiApiKey') && (prefs.resetAiKey || prefs.aiApiKey)
         ? String(prefs.aiApiKey || '')
         : aiConfig.apiKey;
@@ -1404,6 +1518,7 @@
       document.getElementById('ai-settings-panel')?.classList.toggle('hidden');
     });
     document.getElementById('btn-ai-clear')?.addEventListener('click', () => {
+      if (aiActiveController) aiActiveController.abort('USER_ABORT');
       chatMessages = [];
       currentInteractionId = null;
       renderChatMessages();
@@ -1433,6 +1548,10 @@
 
     document.querySelectorAll('.btn-ai-chip').forEach(btn => {
       btn.addEventListener('click', () => {
+        if (aiActiveController) {
+          window.ScheduleAPI?.showToast?.('Trợ lý đang xử lý — bấm Dừng nếu muốn hủy.');
+          return;
+        }
         const prompt = btn.getAttribute('data-prompt');
         handleAISubmit(prompt);
       });
