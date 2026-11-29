@@ -1381,16 +1381,173 @@ button:hover .sketchy-hover-wiggle,
   background: #14532d;
 }
 
-#input-jump-date::-webkit-calendar-picker-indicator,
-#input-jump-month::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
+@keyframes pickerPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sketchy-picker-popover {
+  width: min(336px, calc(100vw - 16px));
+  background-color: var(--card-bg);
+  background-image: radial-gradient(var(--dot-color) 1.15px, transparent 1.15px);
+  background-size: 16px 16px;
+  color: var(--text-main);
+  box-shadow: var(--shadow-sketch-lg);
+  animation: pickerPopIn 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.picker-week-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.picker-week-row.is-week-mode:hover:not(.is-week-selected) {
+  background: rgba(254, 240, 138, 0.45);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+.dark .picker-week-row.is-week-mode:hover:not(.is-week-selected) {
+  background: rgba(113, 63, 18, 0.55);
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+.picker-week-row.is-week-selected {
+  background: #fbcfe8;
+  border: 2px solid var(--line-color);
+  box-shadow: 2px 2px 0px var(--line-color);
+}
+.dark .picker-week-row.is-week-selected {
+  background: #831843;
+}
+
+.picker-day-btn {
+  height: 36px;
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-main);
+  border: 1.5px solid transparent;
   cursor: pointer;
-  opacity: 0;
+  transition: transform 0.1s ease, background-color 0.12s ease, border-color 0.12s ease;
+  background: transparent;
+}
+
+.picker-day-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(254, 240, 138, 0.5);
+  border-color: rgba(41, 37, 36, 0.28);
+}
+.dark .picker-day-btn:hover {
+  background: rgba(113, 63, 18, 0.6);
+  border-color: rgba(245, 245, 244, 0.25);
+}
+.picker-week-row.is-week-mode .picker-day-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: transparent;
+}
+.dark .picker-week-row.is-week-mode .picker-day-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: transparent;
+}
+.picker-week-row.is-week-selected .picker-day-btn {
+  color: #1c1917;
+}
+.dark .picker-week-row.is-week-selected .picker-day-btn {
+  color: #fff1f2;
+}
+
+.picker-day-btn.is-outside {
+  opacity: 0.38;
+}
+.picker-week-row.is-week-selected .picker-day-btn.is-outside {
+  opacity: 0.72;
+}
+
+.picker-day-btn.is-weekend:not(.is-day-selected):not(.is-today) {
+  color: #e11d48;
+}
+.dark .picker-day-btn.is-weekend:not(.is-day-selected):not(.is-today) {
+  color: #fda4af;
+}
+
+.picker-day-btn.is-today:not(.is-day-selected) {
+  opacity: 1;
+  border: 2px solid #e11d48;
+  background: rgba(254, 205, 211, 0.38);
+  color: #be123c;
+}
+.dark .picker-day-btn.is-today:not(.is-day-selected) {
+  opacity: 1;
+  border-color: #fb7185;
+  background: rgba(136, 19, 55, 0.65);
+  color: #ffe4e6;
+}
+
+.picker-day-btn.is-day-selected {
+  background: #f9a8d4;
+  color: #1c1917;
+  border: 2px solid var(--line-color);
+  box-shadow: 1.5px 1.5px 0px var(--line-color);
+}
+.dark .picker-day-btn.is-day-selected {
+  background: #f472b6;
+  color: #1c1917;
+}
+
+.picker-month-btn {
+  border-radius: 12px;
+  padding: 8px 6px;
+  border: 1.5px solid rgba(41, 37, 36, 0.16);
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--text-main);
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+.dark .picker-month-btn {
+  border-color: rgba(245, 245, 244, 0.16);
+  background: rgba(41, 37, 36, 0.75);
+}
+.picker-month-btn:hover:not(.is-month-selected) {
+  transform: translate(-1px, -1px);
+  background: rgba(254, 240, 138, 0.5);
+  border-color: var(--line-color);
+}
+.dark .picker-month-btn:hover:not(.is-month-selected) {
+  background: rgba(113, 63, 18, 0.55);
+}
+.picker-month-btn.is-current-month:not(.is-month-selected) {
+  border: 2px solid #e11d48;
+  background: rgba(254, 205, 211, 0.32);
+}
+.dark .picker-month-btn.is-current-month:not(.is-month-selected) {
+  border-color: #fb7185;
+  background: rgba(136, 19, 55, 0.5);
+}
+.picker-month-btn.is-month-selected {
+  background: #f9a8d4;
+  color: #1c1917;
+  border: 2px solid var(--line-color);
+  box-shadow: 2px 2px 0px var(--line-color);
+}
+.dark .picker-month-btn.is-month-selected {
+  background: #f472b6;
+  color: #1c1917;
 }
 
 @media (max-width: 767px) {

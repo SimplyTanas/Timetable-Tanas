@@ -30,7 +30,7 @@
   </script>
   <!-- html2canvas for 1-image export -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=20261130-2">
+  <link rel="stylesheet" href="style.css?v=20261130-3">
 </head>
 <body class="transition-colors duration-200">
 
@@ -174,13 +174,13 @@
             <span data-sketchy="chevron-left" data-size="16"></span>
           </button>
 
-          <div id="calendar-picker-trigger" class="relative flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-300 bg-amber-50/80 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 transition cursor-pointer min-w-0 max-w-full" title="Bấm để chọn ngày/tháng muốn xem lại">
+          <button type="button" id="calendar-picker-trigger" aria-haspopup="dialog" aria-expanded="false" class="relative flex-1 md:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-300 bg-amber-50/80 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 transition cursor-pointer min-w-0 max-w-full" title="Bấm để mở lịch chọn ngày/tuần/tháng">
             <span data-sketchy="calendar" data-size="15" data-accent="#fef08a" class="flex-shrink-0 pointer-events-none"></span>
             <span id="calendar-period-label" class="text-xs sm:text-sm font-black text-stone-800 dark:text-stone-100 truncate pointer-events-none">Tuần này</span>
             <span id="calendar-relative-badge" class="hidden min-[400px]:inline-flex text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-200 text-emerald-900 border border-stone-800 flex-shrink-0 pointer-events-none">Hiện tại</span>
-            <input type="date" id="input-jump-date" aria-label="Chọn ngày để xem" class="absolute inset-0 z-10 opacity-0 cursor-pointer w-full h-full">
-            <input type="month" id="input-jump-month" aria-label="Chọn tháng để xem" class="hidden absolute inset-0 z-10 opacity-0 cursor-pointer w-full h-full">
-          </div>
+          </button>
+          <input type="date" id="input-jump-date" aria-hidden="true" tabindex="-1" class="hidden">
+          <input type="month" id="input-jump-month" aria-hidden="true" tabindex="-1" class="hidden">
 
           <button type="button" id="btn-nav-next" class="btn-cute bg-stone-100 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 p-2 sm:px-2.5 sm:py-1.5 flex-shrink-0" title="Tiến tới">
             <span data-sketchy="chevron-right" data-size="16"></span>
@@ -201,6 +201,12 @@
       </div>
     </div>
   </section>
+
+  <!-- Context-Aware Sketchy Date/Week/Month Picker Popover -->
+  <div id="calendar-picker-popover" role="dialog" aria-label="Chọn lịch Ngày / Tuần / Tháng" class="hidden sketchy-picker-popover sketch-box fixed z-[45] no-print p-3 pt-4">
+    <div class="washi-tape pink !w-16 !h-4 !-top-2"></div>
+    <div id="calendar-picker-content"></div>
+  </div>
 
   <!-- Filter & Sticky Progress Bar -->
   <section class="max-w-7xl mx-auto px-3 pt-3 pb-1.5 sm:px-4 sm:pt-3.5 sm:pb-2">
@@ -1344,12 +1350,12 @@
   <div id="toast-container" class="fixed bottom-16 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 pointer-events-none items-center w-[calc(100vw-1.5rem)] sm:w-auto max-w-sm"></div>
 
   <!-- Sketchy Hand-Drawn SVG Icons & Animated Illustrations Engine -->
-  <script src="sketchy.js?v=20261130-2"></script>
+  <script src="sketchy.js?v=20261130-3"></script>
   <!-- Main Application Script -->
-  <script src="app.js?v=20261130-2"></script>
+  <script src="app.js?v=20261130-3"></script>
   <!-- Authentication & Backend Sync Client -->
-  <script src="auth.js?v=20261130-2"></script>
+  <script src="auth.js?v=20261130-3"></script>
   <!-- Studio Features Script (AI Assistant, Music & YouTube Player, Pomodoro & Live Tracker) -->
-  <script src="studio.js?v=20261130-2"></script>
+  <script src="studio.js?v=20261130-3"></script>
 </body>
 </html>

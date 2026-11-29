@@ -1260,17 +1260,8 @@ function updateCalendarNavUI() {
 
   const jumpDate = document.getElementById('input-jump-date');
   const jumpMonth = document.getElementById('input-jump-month');
-  if (jumpDate && jumpMonth) {
-    if (mode === 'month') {
-      jumpDate.classList.add('hidden');
-      jumpMonth.classList.remove('hidden');
-      jumpMonth.value = cursor.slice(0, 7);
-    } else {
-      jumpMonth.classList.add('hidden');
-      jumpDate.classList.remove('hidden');
-      jumpDate.value = cursor;
-    }
-  }
+  if (jumpDate) jumpDate.value = cursor;
+  if (jumpMonth) jumpMonth.value = cursor.slice(0, 7);
 
   const btnToday = document.getElementById('btn-nav-today');
   if (btnToday) {
@@ -1304,6 +1295,7 @@ function setViewMode(mode, targetDateStr = null) {
     }
   }
   state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  closeCalendarPicker();
   renderAll();
 }
 
@@ -1317,6 +1309,7 @@ function navigatePeriod(delta) {
     state.cursorDate = addDays(cur, delta * 7);
   }
   state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  closeCalendarPicker();
   renderAll();
 }
 
@@ -1324,6 +1317,7 @@ function jumpToDate(dateStr) {
   if (!isValidDateStr(dateStr)) return;
   state.cursorDate = dateStr;
   state.activeMobileBoardId = findTodayBoardId(dateStr);
+  closeCalendarPicker();
   renderAll();
 }
 
@@ -1332,13 +1326,255 @@ function jumpToMonth(ymStr) {
   const todayStr = getLocalDateStr();
   state.cursorDate = todayStr.startsWith(ymStr) ? todayStr : `${ymStr}-01`;
   state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  closeCalendarPicker();
   renderAll();
 }
 
 function jumpToToday() {
   state.cursorDate = getLocalDateStr();
   state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+  closeCalendarPicker();
   renderAll();
+}
+
+// --- Sketchy Context-Aware Date / Week / Month Popover Picker ---
+const calendarPickerState = {
+  open: false,
+  panel: 'days', // 'days' | 'months'
+  year: new Date().getFullYear(),
+  monthIdx: new Date().getMonth()
+};
+
+function positionCalendarPicker() {
+  const popover = document.getElementById('calendar-picker-popover');
+  const trigger = document.getElementById('calendar-picker-trigger');
+  if (!popover || !trigger || popover.classList.contains('hidden')) return;
+
+  const rect = trigger.getBoundingClientRect();
+  const popW = Math.min(336, window.innerWidth - 16);
+  const popH = popover.offsetHeight || 330;
+
+  let left = rect.left + rect.width / 2 - popW / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - popW - 8));
+
+  const spaceBelow = window.innerHeight - rect.bottom - 10;
+  let top = rect.bottom + 8;
+  if (spaceBelow < popH && rect.top > popH + 16) {
+    top = rect.top - popH - 8;
+  }
+
+  popover.style.width = `${popW}px`;
+  popover.style.left = `${Math.round(left)}px`;
+  popover.style.top = `${Math.round(Math.max(8, top))}px`;
+}
+
+function getCalendarPickerModeMeta(mode) {
+  if (mode === 'day') {
+    return { badge: 'Chọn theo Ngày', todayLabel: 'Hôm nay', hint: 'Bấm ngày để xem lại' };
+  }
+  if (mode === 'month') {
+    return { badge: 'Chọn Tháng / Năm', todayLabel: 'Tháng này', hint: 'Bấm tháng để mở lịch' };
+  }
+  return { badge: 'Chọn theo Tuần', todayLabel: 'Tuần này', hint: 'Bấm tuần để chuyển nhanh' };
+}
+
+function renderCalendarPickerDaysHtml(cursor, todayStr, streakSet, mode) {
+  const weekdays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const headerHtml = weekdays.map((w, idx) => `
+    <div class="text-center text-[10px] font-black pb-1 ${idx >= 5 ? 'text-rose-600 dark:text-rose-400' : 'text-stone-500 dark:text-stone-400'}">${w}</div>
+  `).join('');
+
+  const gridCells = getMonthGridDates(calendarPickerState.year, calendarPickerState.monthIdx);
+  const activeWeekStart = getWeekStartStr(cursor);
+  const rows = [];
+  for (let i = 0; i < gridCells.length; i += 7) {
+    rows.push(gridCells.slice(i, i + 7));
+  }
+
+  const rowsHtml = rows.map(row => {
+    const rowWeekStart = getWeekStartStr(row[0].dateStr);
+    const isWeekSelected = mode === 'week' && rowWeekStart === activeWeekStart;
+    const rowCls = [
+      'picker-week-row',
+      mode === 'week' ? 'is-week-mode' : '',
+      isWeekSelected ? 'is-week-selected' : ''
+    ].filter(Boolean).join(' ');
+
+    const daysHtml = row.map(cell => {
+      const items = getTasksForDate(cell.dateStr);
+      const total = items.length;
+      const done = items.filter(it => it.completed).length;
+      const isToday = cell.dateStr === todayStr;
+      const isDaySelected = mode === 'day' && cell.dateStr === cursor;
+      const isWeekend = cell.dayOfWeek === 0 || cell.dayOfWeek === 6;
+      const hasStreak = streakSet.has(cell.dateStr);
+
+      let dotHtml = '';
+      if (total > 0 || hasStreak) {
+        const dots = [];
+        if (total > 0 && done === total) {
+          dots.push('<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>');
+        } else if (total > 0) {
+          dots.push('<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>');
+        }
+        if (hasStreak) {
+          dots.push('<span class="w-1.5 h-1.5 rounded-full bg-orange-500"></span>');
+        }
+        dotHtml = `<span class="flex items-center justify-center gap-0.5 h-1.5">${dots.join('')}</span>`;
+      } else {
+        dotHtml = '<span class="h-1.5"></span>';
+      }
+
+      const btnCls = [
+        'picker-day-btn',
+        cell.inMonth ? '' : 'is-outside',
+        isWeekend ? 'is-weekend' : '',
+        isToday ? 'is-today' : '',
+        isDaySelected ? 'is-day-selected' : ''
+      ].filter(Boolean).join(' ');
+
+      return `
+        <button type="button" data-picker-date="${cell.dateStr}" class="${btnCls}" title="${escapeHtml(formatFullDateVN(cell.dateStr))}${total > 0 ? ` (${done}/${total} việc)` : ''}">
+          <span class="leading-none">${cell.dayNum}</span>
+          ${dotHtml}
+        </button>
+      `;
+    }).join('');
+
+    return `<div class="${rowCls}">${daysHtml}</div>`;
+  }).join('');
+
+  return `
+    <div class="grid grid-cols-7 gap-0.5 px-0.5">${headerHtml}</div>
+    <div class="space-y-1 mt-0.5">${rowsHtml}</div>
+  `;
+}
+
+function renderCalendarPickerMonthsHtml(cursor, todayStr) {
+  const activeYm = cursor.slice(0, 7);
+  const currentYm = todayStr.slice(0, 7);
+  const year = calendarPickerState.year;
+
+  const cards = [];
+  for (let m = 0; m < 12; m++) {
+    const ymStr = `${year}-${String(m + 1).padStart(2, '0')}`;
+    const isSelected = ymStr === activeYm;
+    const isCurrent = ymStr === currentYm;
+    const cls = [
+      'picker-month-btn',
+      isSelected ? 'is-month-selected' : '',
+      isCurrent ? 'is-current-month' : ''
+    ].filter(Boolean).join(' ');
+
+    cards.push(`
+      <button type="button" data-picker-month="${ymStr}" class="${cls}">
+        <div class="text-xs font-black">Tháng ${m + 1}</div>
+        <div class="text-[10px] font-bold opacity-75 mt-0.5">
+          ${isCurrent ? 'Hiện tại' : (isSelected ? 'Đang xem' : `${year}`)}
+        </div>
+      </button>
+    `);
+  }
+  return `<div class="grid grid-cols-3 gap-2 py-1">${cards.join('')}</div>`;
+}
+
+function renderCalendarPickerPopover() {
+  const content = document.getElementById('calendar-picker-content');
+  const popover = document.getElementById('calendar-picker-popover');
+  if (!content || !popover) return;
+
+  const mode = state.viewMode || 'week';
+  const cursor = state.cursorDate || getLocalDateStr();
+  const todayStr = getLocalDateStr();
+  const meta = getCalendarPickerModeMeta(mode);
+  const isMonthsPanel = calendarPickerState.panel === 'months';
+  const streakSet = getStreakDateSet();
+
+  const headerTitle = isMonthsPanel
+    ? `Năm ${calendarPickerState.year}`
+    : `Tháng ${calendarPickerState.monthIdx + 1} / ${calendarPickerState.year} ▾`;
+
+  const bodyHtml = isMonthsPanel
+    ? renderCalendarPickerMonthsHtml(cursor, todayStr)
+    : renderCalendarPickerDaysHtml(cursor, todayStr, streakSet, mode);
+
+  const legendHtml = isMonthsPanel
+    ? `<span class="text-[10px] font-bold text-stone-500 dark:text-stone-400">${escapeHtml(meta.hint)}</span>`
+    : `
+      <span class="inline-flex items-center gap-2 text-[10px] font-bold text-stone-500 dark:text-stone-400">
+        <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Xong</span>
+        <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Việc</span>
+      </span>
+    `;
+
+  content.innerHTML = `
+    <div class="flex items-center justify-between gap-2 mb-2">
+      <span class="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-pink-200 text-stone-900 border border-stone-800 shadow-[1px_1px_0px_#292524]">
+        ${sketchyHtml('calendar', { size: 12, accent: '#fef08a', animate: false })}
+        <span>${escapeHtml(meta.badge)}</span>
+      </span>
+      <button type="button" data-picker-action="close" class="w-6 h-6 rounded-lg border border-stone-300 dark:border-stone-600 bg-stone-100 dark:bg-stone-800 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs font-black text-stone-700 dark:text-stone-200 flex items-center justify-center" title="Đóng lịch">✕</button>
+    </div>
+
+    <div class="flex items-center justify-between gap-1.5 mb-2.5">
+      <button type="button" data-picker-action="prev" class="btn-cute bg-stone-100 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 p-1.5" title="${isMonthsPanel ? 'Năm trước' : 'Tháng trước'}">
+        ${sketchyHtml('chevron-left', { size: 15, animate: false })}
+      </button>
+      <button type="button" data-picker-action="toggle-panel" class="flex-1 py-1 px-2.5 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-amber-50/90 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-xs font-black text-stone-800 dark:text-stone-100 transition text-center" title="${isMonthsPanel ? 'Quay lại chọn ngày' : 'Chọn nhanh tháng / năm'}">
+        ${escapeHtml(headerTitle)}
+      </button>
+      <button type="button" data-picker-action="next" class="btn-cute bg-stone-100 dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 p-1.5" title="${isMonthsPanel ? 'Năm sau' : 'Tháng sau'}">
+        ${sketchyHtml('chevron-right', { size: 15, animate: false })}
+      </button>
+    </div>
+
+    ${bodyHtml}
+
+    <div class="mt-2.5 pt-2 border-t border-dashed border-stone-300 dark:border-stone-700 flex items-center justify-between gap-2">
+      <button type="button" data-picker-action="today" class="btn-cute bg-emerald-200 hover:bg-emerald-300 text-stone-900 text-[11px] font-black px-2.5 py-1">
+        ${sketchyHtml('history', { size: 13, accent: '#fef08a', animate: false })}
+        <span>${escapeHtml(meta.todayLabel)}</span>
+      </button>
+      ${legendHtml}
+    </div>
+  `;
+
+  hydrateSketchy(popover);
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(positionCalendarPicker);
+  } else {
+    positionCalendarPicker();
+  }
+}
+
+function openCalendarPicker() {
+  const popover = document.getElementById('calendar-picker-popover');
+  const trigger = document.getElementById('calendar-picker-trigger');
+  if (!popover || !trigger) return;
+
+  const dt = parseLocalDateStr(state.cursorDate || getLocalDateStr());
+  calendarPickerState.year = dt.getFullYear();
+  calendarPickerState.monthIdx = dt.getMonth();
+  calendarPickerState.panel = state.viewMode === 'month' ? 'months' : 'days';
+  calendarPickerState.open = true;
+
+  popover.classList.remove('hidden');
+  trigger.setAttribute('aria-expanded', 'true');
+  renderCalendarPickerPopover();
+  positionCalendarPicker();
+}
+
+function closeCalendarPicker() {
+  const popover = document.getElementById('calendar-picker-popover');
+  const trigger = document.getElementById('calendar-picker-trigger');
+  calendarPickerState.open = false;
+  popover?.classList.add('hidden');
+  trigger?.setAttribute('aria-expanded', 'false');
+}
+
+function toggleCalendarPicker() {
+  if (calendarPickerState.open) closeCalendarPicker();
+  else openCalendarPicker();
 }
 
 // --- DOM Rendering ---
@@ -2558,22 +2794,88 @@ function setupEventListeners() {
   document.getElementById('btn-history-back-now')?.addEventListener('click', jumpToToday);
 
   const pickerTrigger = document.getElementById('calendar-picker-trigger');
+  const pickerPopover = document.getElementById('calendar-picker-popover');
   const jumpDateEl = document.getElementById('input-jump-date');
   const jumpMonthEl = document.getElementById('input-jump-month');
-  [jumpDateEl, jumpMonthEl].forEach(el => {
-    el?.addEventListener('click', () => {
-      try { el.showPicker?.(); } catch (_) {}
-    });
-  });
+
   pickerTrigger?.addEventListener('click', (e) => {
-    if (e.target === jumpDateEl || e.target === jumpMonthEl) return;
-    const activeInput = (state.viewMode === 'month' && jumpMonthEl) ? jumpMonthEl : jumpDateEl;
-    if (!activeInput) return;
-    try {
-      activeInput.focus();
-      activeInput.showPicker?.();
-    } catch (_) {}
+    e.stopPropagation();
+    toggleCalendarPicker();
   });
+
+  pickerPopover?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const dateBtn = e.target.closest('[data-picker-date]');
+    if (dateBtn) {
+      const dateStr = dateBtn.getAttribute('data-picker-date');
+      if (dateStr) jumpToDate(dateStr);
+      return;
+    }
+
+    const monthBtn = e.target.closest('[data-picker-month]');
+    if (monthBtn) {
+      const ymStr = monthBtn.getAttribute('data-picker-month');
+      if (!ymStr) return;
+      if (state.viewMode === 'month') {
+        jumpToMonth(ymStr);
+      } else {
+        const [y, m] = ymStr.split('-').map(Number);
+        calendarPickerState.year = y;
+        calendarPickerState.monthIdx = m - 1;
+        calendarPickerState.panel = 'days';
+        renderCalendarPickerPopover();
+      }
+      return;
+    }
+
+    const actionBtn = e.target.closest('[data-picker-action]');
+    if (!actionBtn) return;
+    const action = actionBtn.getAttribute('data-picker-action');
+    if (action === 'close') {
+      closeCalendarPicker();
+    } else if (action === 'today') {
+      jumpToToday();
+    } else if (action === 'toggle-panel') {
+      calendarPickerState.panel = calendarPickerState.panel === 'months' ? 'days' : 'months';
+      renderCalendarPickerPopover();
+    } else if (action === 'prev' || action === 'next') {
+      const step = action === 'prev' ? -1 : 1;
+      if (calendarPickerState.panel === 'months') {
+        calendarPickerState.year += step;
+      } else {
+        calendarPickerState.monthIdx += step;
+        if (calendarPickerState.monthIdx < 0) {
+          calendarPickerState.monthIdx = 11;
+          calendarPickerState.year -= 1;
+        } else if (calendarPickerState.monthIdx > 11) {
+          calendarPickerState.monthIdx = 0;
+          calendarPickerState.year += 1;
+        }
+      }
+      renderCalendarPickerPopover();
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!calendarPickerState.open) return;
+    if (pickerPopover?.contains(e.target) || pickerTrigger?.contains(e.target)) return;
+    closeCalendarPicker();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && calendarPickerState.open) {
+      closeCalendarPicker();
+    }
+  });
+
+  window.addEventListener('scroll', () => {
+    if (calendarPickerState.open) positionCalendarPicker();
+  }, { passive: true });
+
+  window.addEventListener('resize', () => {
+    if (calendarPickerState.open) positionCalendarPicker();
+  });
+
   jumpDateEl?.addEventListener('change', (e) => {
     if (e.target.value) jumpToDate(e.target.value);
   });
