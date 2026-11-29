@@ -259,7 +259,70 @@ function createTanasServer(dataDir = DATA_DIR) {
   const store = createStorage(dataDir);
   const vaultKey = getOrCreateVaultKey(dataDir);
   const seenThrottleMap = new Map();
+  const ytSearchCache = new Map();
+  const ytSearchRateMap = new Map();
   const configuredAdminUser = String(process.env.TANAS_ADMIN_USER || '').trim();
+
+  async function searchYouTubeVideos(rawQuery) {
+    const q = String(rawQuery || '').trim().slice(0, 120);
+    if (!q) return [];
+
+    const cacheKey = q.toLowerCase();
+    const cached = ytSearchCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.items;
+    }
+
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7'
+      },
+      signal: AbortSignal.timeout(6500)
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const match = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+    if (!match) return [];
+
+    const data = JSON.parse(match[1]);
+    const contents = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+    const seen = new Set();
+    const items = [];
+
+    for (const sec of contents) {
+      for (const c of (sec?.itemSectionRenderer?.contents || [])) {
+        const vr = c?.videoRenderer;
+        if (!vr || vr.upcomingEventData || typeof vr.videoId !== 'string' || !/^[a-zA-Z0-9_-]{11}$/.test(vr.videoId)) continue;
+        if (seen.has(vr.videoId)) continue;
+        seen.add(vr.videoId);
+        const title = Array.isArray(vr.title?.runs)
+          ? vr.title.runs.map(r => r.text || '').join('').trim()
+          : (vr.title?.simpleText || '').trim();
+        const channel = vr.ownerText?.runs?.[0]?.text || '';
+        const duration = vr.lengthText?.simpleText || '';
+        items.push({
+          id: vr.videoId,
+          title: title || `Video ${vr.videoId}`,
+          channel,
+          duration,
+          watchUrl: `https://www.youtube.com/watch?v=${vr.videoId}`
+        });
+        if (items.length >= 6) break;
+      }
+      if (items.length >= 6) break;
+    }
+
+    if (items.length > 0) {
+      if (ytSearchCache.size >= 100) {
+        const oldestKey = ytSearchCache.keys().next().value;
+        if (oldestKey) ytSearchCache.delete(oldestKey);
+      }
+      ytSearchCache.set(cacheKey, { items, expiresAt: Date.now() + 10 * 60 * 1000 });
+    }
+    return items;
+  }
 
   function isRootAdminUser(user) {
     if (!configuredAdminUser || !user) return false;
@@ -397,6 +460,44 @@ function createTanasServer(dataDir = DATA_DIR) {
         storage: store.engine,
         rememberDays: 30
       });
+    }
+
+    // YouTube video search for AI & Music Radio auto-playback
+    if (pathname === '/api/youtube/search' && req.method === 'GET') {
+      const clientIp = String(req.socket?.remoteAddress || 'unknown');
+      const now = Date.now();
+      const rateEntry = ytSearchRateMap.get(clientIp) || { count: 0, resetAt: now + 60 * 1000 };
+      if (now > rateEntry.resetAt) {
+        rateEntry.count = 0;
+        rateEntry.resetAt = now + 60 * 1000;
+      }
+      rateEntry.count += 1;
+      ytSearchRateMap.set(clientIp, rateEntry);
+      if (rateEntry.count > 30) {
+        return sendJson(res, 429, { ok: false, error: 'Tìm kiếm quá nhanh, vui lòng thử lại sau vài giây.' });
+      }
+
+      const urlObj = new URL(req.url || '/', 'http://localhost');
+      const q = String(urlObj.searchParams.get('q') || '').trim().slice(0, 120);
+      if (!q) {
+        return sendJson(res, 400, { ok: false, error: 'Thiếu từ khóa tìm kiếm YouTube.' });
+      }
+      try {
+        const items = await searchYouTubeVideos(q);
+        return sendJson(res, 200, {
+          ok: items.length > 0,
+          query: q,
+          items,
+          searchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`
+        });
+      } catch (_) {
+        return sendJson(res, 200, {
+          ok: false,
+          query: q,
+          items: [],
+          searchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`
+        });
+      }
     }
 
     // Register new user

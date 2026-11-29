@@ -30,7 +30,7 @@
   </script>
   <!-- html2canvas for 1-image export -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=20261130-5">
+  <link rel="stylesheet" href="style.css?v=20261130-6">
 </head>
 <body class="transition-colors duration-200">
 
@@ -846,7 +846,7 @@
       <!-- YouTube Panel -->
       <div id="music-panel-youtube" class="space-y-2">
         <div class="flex gap-1.5">
-          <input type="text" id="input-yt-url" placeholder="Dán link YouTube (video / playlist)..." class="flex-1 px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50 dark:bg-stone-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
+          <input type="text" id="input-yt-url" placeholder="Dán link YouTube hoặc nhập tên bài hát..." class="flex-1 px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50 dark:bg-stone-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
           <button type="button" id="btn-play-yt" class="btn-cute bg-rose-400 hover:bg-rose-500 text-stone-900 px-3 py-1 text-xs inline-flex items-center gap-1">
             <span data-sketchy="play" data-size="13"></span>
             <span>Phát</span>
@@ -860,6 +860,9 @@
           <button type="button" data-yt-url="https://www.youtube.com/watch?v=Dx5qFachd3A" data-yt-title="Smooth Jazz Piano" class="btn-yt-preset flex-shrink-0 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 border border-amber-400 text-[10px] font-bold hover:scale-105 transition inline-flex items-center gap-1"><span data-sketchy="coffee" data-size="12"></span><span>Cafe Jazz</span></button>
           <button type="button" data-yt-url="https://www.youtube.com/watch?v=mPZkdNFkNps" data-yt-title="Rain Sounds Study" class="btn-yt-preset flex-shrink-0 px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 border border-sky-400 text-[10px] font-bold hover:scale-105 transition inline-flex items-center gap-1"><span data-sketchy="rain" data-size="12"></span><span>Tiếng Mưa YT</span></button>
         </div>
+
+        <!-- Dynamic YouTube Search Quick Switcher -->
+        <div id="yt-search-results" class="hidden flex items-center gap-1 overflow-x-auto no-scrollbar drag-scroll-x pb-0.5"></div>
 
         <!-- Video Embed Frame -->
         <div id="yt-player-container" class="w-full aspect-video rounded-xl overflow-hidden border-2 border-stone-800 dark:border-stone-500 bg-stone-950 flex items-center justify-center text-stone-400 text-[11px] text-center">
@@ -1351,12 +1354,12 @@
   <div id="toast-container" class="fixed bottom-16 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 pointer-events-none items-center w-[calc(100vw-1.5rem)] sm:w-auto max-w-sm"></div>
 
   <!-- Sketchy Hand-Drawn SVG Icons & Animated Illustrations Engine -->
-  <script src="sketchy.js?v=20261130-5"></script>
+  <script src="sketchy.js?v=20261130-6"></script>
   <!-- Main Application Script -->
-  <script src="app.js?v=20261130-5"></script>
+  <script src="app.js?v=20261130-6"></script>
   <!-- Authentication & Backend Sync Client -->
-  <script src="auth.js?v=20261130-5"></script>
+  <script src="auth.js?v=20261130-6"></script>
   <!-- Studio Features Script (AI Assistant, Music & YouTube Player, Pomodoro & Live Tracker) -->
-  <script src="studio.js?v=20261130-5"></script>
+  <script src="studio.js?v=20261130-6"></script>
 </body>
 </html>

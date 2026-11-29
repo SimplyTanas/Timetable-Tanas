@@ -326,11 +326,19 @@
     if (tab) switchMusicTab(tab);
   }
 
-  function playYouTubeUrl(url, title = '', forceEmbed = false) {
+  function playYouTubeUrl(url, title = '', forceEmbed = false, keepSearchResults = false) {
     const parsed = parseYouTubeUrl(url);
     if (!parsed) {
       window.ScheduleAPI?.showToast('Link YouTube chưa đúng định dạng.');
       return false;
+    }
+
+    if (!keepSearchResults) {
+      const resultsEl = document.getElementById('yt-search-results');
+      if (resultsEl) {
+        resultsEl.innerHTML = '';
+        resultsEl.classList.add('hidden');
+      }
     }
 
     // Stop offline synth so two tracks don't clash
@@ -442,6 +450,117 @@
     if (tipEl) tipEl.classList.add('hidden');
     window.ScheduleAPI?.showToast(`Đã chuẩn bị tìm YouTube: ${query}`);
     return searchUrl;
+  }
+
+  let lastYouTubeSearchItems = [];
+
+  function escapeAttrHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderYouTubeSearchResults(items = [], activeId = '') {
+    lastYouTubeSearchItems = Array.isArray(items) ? items : [];
+    const resultsEl = document.getElementById('yt-search-results');
+    if (!resultsEl) return;
+
+    if (!lastYouTubeSearchItems.length) {
+      resultsEl.innerHTML = '';
+      resultsEl.classList.add('hidden');
+      return;
+    }
+
+    resultsEl.innerHTML = lastYouTubeSearchItems.map((it, idx) => {
+      const isActive = it.id === activeId;
+      const shortTitle = it.title.length > 26 ? `${it.title.slice(0, 26)}…` : it.title;
+      return `
+        <button type="button" data-yt-pick-idx="${idx}" class="btn-yt-result flex-shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold transition inline-flex items-center gap-1 ${
+          isActive
+            ? 'bg-rose-300 text-stone-900 border-stone-800 shadow-sm'
+            : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-400 hover:bg-rose-100 dark:hover:bg-rose-950/50'
+        }" title="${escapeAttrHtml(it.title)}${it.channel ? ` · ${escapeAttrHtml(it.channel)}` : ''}">
+          <span>${isActive ? '▶' : `${idx + 1}.`}</span>
+          <span>${escapeAttrHtml(shortTitle)}</span>
+        </button>
+      `;
+    }).join('');
+    resultsEl.classList.remove('hidden');
+
+    resultsEl.querySelectorAll('.btn-yt-result').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-yt-pick-idx'));
+        const item = lastYouTubeSearchItems[idx];
+        if (!item) return;
+        playYouTubeUrl(item.watchUrl, item.title, false, true);
+        renderYouTubeSearchResults(lastYouTubeSearchItems, item.id);
+      });
+    });
+  }
+
+  async function searchAndPlayYouTube(rawQuery, preferredTitle = '') {
+    const query = String(rawQuery || '').trim();
+    if (!query) return { ok: false, error: 'Chưa có từ khóa bài hát.' };
+
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    if (!isHttp) {
+      const searchUrl = openYouTubeSearchCard(query);
+      return {
+        ok: true,
+        openedSearch: true,
+        searchUrl,
+        actionLabel: `Đã mở tìm YouTube: ${query}`
+      };
+    }
+
+    openMusicWidget('youtube');
+    const titleEl = document.getElementById('yt-current-title');
+    if (titleEl) titleEl.textContent = `Đang tìm "${query}"...`;
+
+    try {
+      const data = await fetchJsonWithTimeout(
+        `/api/youtube/search?q=${encodeURIComponent(query)}`,
+        { method: 'GET', credentials: 'same-origin' },
+        8000
+      );
+      if (data && data.ok && Array.isArray(data.items) && data.items.length > 0) {
+        const top = data.items[0];
+        playYouTubeUrl(top.watchUrl, preferredTitle || top.title, false, true);
+        renderYouTubeSearchResults(data.items, top.id);
+        return {
+          ok: true,
+          autoPlayed: true,
+          video: top,
+          alternativesCount: data.items.length,
+          actionLabel: `Đang phát YouTube: ${top.title}`
+        };
+      }
+    } catch (_) {}
+
+    const searchUrl = openYouTubeSearchCard(query);
+    return {
+      ok: true,
+      openedSearch: true,
+      searchUrl,
+      note: 'Không tự lấy được kết quả nhúng trực tiếp, đã mở thẻ tìm YouTube để chọn bài.',
+      actionLabel: `Đã mở tìm YouTube: ${query}`
+    };
+  }
+
+  async function handleYouTubeInputSubmit(rawValue) {
+    const val = String(rawValue || '').trim();
+    if (!val) return;
+    if (parseYouTubeUrl(val)) {
+      playYouTubeUrl(val);
+      return;
+    }
+    if (/^https?:\/\//i.test(val)) {
+      window.ScheduleAPI?.showToast('Link YouTube chưa đúng định dạng.');
+      return;
+    }
+    await searchAndPlayYouTube(val);
   }
 
   // --- Pomodoro Timer ---
@@ -784,13 +903,13 @@
       'Khả năng của bạn:',
       '- Trò chuyện, lên kế hoạch học tập/làm việc, xem lại lịch sử quá khứ theo ngày/tuần/tháng.',
       '- Khi người dùng yêu cầu GHI CHÚ, LÊN LỊCH, THÊM VIỆC hoặc ĐÁNH DẤU XONG: hãy gọi tool `add_note_or_task` hoặc `complete_task` ngay lập tức.',
-      '- Khi người dùng yêu cầu MỞ NHẠC, BẬT NHẠC CHILL, TIẾNG MƯA, SÓNG BIỂN hoặc PHÁT YOUTUBE: hãy gọi tool `control_music` (`play_ambient` cho nhạc offline, `play_youtube` với `youtubeUrl` nếu user đưa link hoặc muốn nhạc lofi radio chung chung `https://www.youtube.com/watch?v=jfKfPfyJRdk`, hoặc `play_youtube` với `searchQuery` nếu user nêu tên ca sĩ/bài hát cụ thể như Sơn Tùng để mở khung tìm YouTube — tuyệt đối KHÔNG tự bịa URL YouTube).',
+      '- Khi người dùng yêu cầu MỞ NHẠC, BẬT NHẠC CHILL, TIẾNG MƯA, SÓNG BIỂN hoặc MỞ BÀI HÁT / CA SĨ BẤT KỲ TRÊN YOUTUBE: hãy gọi tool `control_music` (`play_ambient` cho nhạc offline, hoặc `play_youtube` với `searchQuery` là tên bài hát/ca sĩ/thể loại để ứng dụng TỰ TÌM VÀ PHÁT NGAY video trên YouTube, hoặc truyền `youtubeUrl` nếu user đưa link thật — tuyệt đối KHÔNG tự bịa URL YouTube).',
       '- Khi người dùng muốn BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
       '- Trả lời ngắn gọn, tự nhiên bằng tiếng Việt, không bịa thông tin.'
     ].join('\n');
   }
 
-  function executeAITool(name, args = {}) {
+  async function executeAITool(name, args = {}) {
     switch (name) {
       case 'get_schedule': {
         const info = window.ScheduleAPI.getCurrentTimeInfo();
@@ -854,16 +973,20 @@
               actionLabel: ok ? `Đã mở YouTube: ${args.title || rawUrl}` : 'Link YouTube không hợp lệ'
             };
           }
-          const queryText = searchQ || (rawUrl && !/^https?:\/\//i.test(rawUrl) ? rawUrl : (args.title || ''));
+          let extractedQuery = searchQ;
+          if (!extractedQuery && rawUrl) {
+            if (/^https?:\/\//i.test(rawUrl)) {
+              try {
+                const u = new URL(rawUrl);
+                extractedQuery = (u.searchParams.get('search_query') || '').trim();
+              } catch (_) {}
+            } else {
+              extractedQuery = rawUrl;
+            }
+          }
+          const queryText = extractedQuery || (args.title || '').trim();
           if (queryText) {
-            const searchUrl = openYouTubeSearchCard(queryText);
-            return {
-              ok: true,
-              openedSearch: true,
-              searchUrl,
-              note: 'Đã mở khung tìm kiếm YouTube theo từ khóa. Hãy hướng dẫn ngắn gọn cho người dùng bấm nút "Mở tìm trên YouTube ↗" hoặc dán link video vào ô phát.',
-              actionLabel: `Đã mở tìm YouTube: ${queryText}`
-            };
+            return await searchAndPlayYouTube(queryText, args.title || '');
           }
           const fallbackUrl = 'https://www.youtube.com/watch?v=jfKfPfyJRdk';
           const ok = playYouTubeUrl(fallbackUrl, args.title || 'Lofi Study Girl');
@@ -1033,9 +1156,9 @@
     }
   }
 
-  function safeExecuteAITool(name, args = {}) {
+  async function safeExecuteAITool(name, args = {}) {
     try {
-      return executeAITool(name, args || {});
+      return await executeAITool(name, args || {});
     } catch (err) {
       return { ok: false, error: `Lỗi chạy công cụ ${name}: ${err?.message || 'Không xác định'}` };
     }
@@ -1100,16 +1223,17 @@
       }
 
       setAIThinkingStatus('Đang thực hiện thao tác...');
-      const fnResults = fnCalls.map(fc => {
-        const out = safeExecuteAITool(fc.name, fc.arguments || {});
+      const fnResults = [];
+      for (const fc of fnCalls) {
+        const out = await safeExecuteAITool(fc.name, fc.arguments || {});
         if (out.actionLabel) actionLabels.push(out.actionLabel);
-        return {
+        fnResults.push({
           type: 'function_result',
           name: fc.name,
           call_id: fc.id,
           result: out
-        };
-      });
+        });
+      }
 
       data = await callEndpoint({
         model,
@@ -1180,17 +1304,18 @@
 
       setAIThinkingStatus('Đang thực hiện thao tác...');
       contents.push({ role: 'model', parts });
-      const responseParts = fnParts.map(fp => {
+      const responseParts = [];
+      for (const fp of fnParts) {
         const fc = fp.functionCall;
-        const out = safeExecuteAITool(fc.name, fc.args || {});
+        const out = await safeExecuteAITool(fc.name, fc.args || {});
         if (out.actionLabel) actionLabels.push(out.actionLabel);
-        return {
+        responseParts.push({
           functionResponse: {
             name: fc.name,
             response: out
           }
-        };
-      });
+        });
+      }
       contents.push({ role: 'user', parts: responseParts });
       setAIThinkingStatus('Đang hoàn tất câu trả lời...');
     }
@@ -1248,7 +1373,7 @@
         try {
           parsedArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
         } catch (_) {}
-        const out = safeExecuteAITool(tc.function?.name, parsedArgs);
+        const out = await safeExecuteAITool(tc.function?.name, parsedArgs);
         if (out.actionLabel) actionLabels.push(out.actionLabel);
         messages.push({
           role: 'tool',
@@ -1485,13 +1610,13 @@
     });
 
     document.getElementById('btn-play-yt')?.addEventListener('click', () => {
-      const url = document.getElementById('input-yt-url')?.value || '';
-      playYouTubeUrl(url);
+      const val = document.getElementById('input-yt-url')?.value || '';
+      handleYouTubeInputSubmit(val);
     });
     document.getElementById('input-yt-url')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        playYouTubeUrl(e.target.value);
+        handleYouTubeInputSubmit(e.target.value);
       }
     });
     document.querySelectorAll('.btn-yt-preset').forEach(btn => {
