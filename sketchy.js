@@ -530,6 +530,60 @@
         'M4.3 5.6 L4.6 10.3 L9.3 9.4',
         'M12.2 8.2 L12.2 12.2 L15.1 13.9'
       ]
+    },
+    'skip-back': {
+      accent: 'M18.4 6.4 Q13.2 9.2 9.2 12.0 Q13.2 14.8 18.4 17.6 Z',
+      paths: [
+        'M5.8 5.6 Q6.1 12.0 5.7 18.4',
+        'M18.6 6.0 Q13.2 9.0 9.0 12.0 Q13.2 15.0 18.6 18.0 Q19.0 12.0 18.6 6.0 Z'
+      ]
+    },
+    'skip-forward': {
+      accent: 'M5.6 6.4 Q10.8 9.2 14.8 12.0 Q10.8 14.8 5.6 17.6 Z',
+      paths: [
+        'M18.2 5.6 Q17.9 12.0 18.3 18.4',
+        'M5.4 6.0 Q10.8 9.0 15.0 12.0 Q10.8 15.0 5.4 18.0 Q5.0 12.0 5.4 6.0 Z'
+      ]
+    },
+    rewind: {
+      accent: 'M11.6 7.4 L6.4 12.0 L11.6 16.6 Z M18.6 7.4 L13.4 12.0 L18.6 16.6 Z',
+      paths: [
+        'M11.8 6.8 Q8.8 9.4 5.6 12.0 Q8.8 14.6 11.8 17.2 Q12.1 12.0 11.8 6.8 Z',
+        'M18.8 6.8 Q15.8 9.4 12.6 12.0 Q15.8 14.6 18.8 17.2 Q19.1 12.0 18.8 6.8 Z'
+      ]
+    },
+    'fast-forward': {
+      accent: 'M5.4 7.4 L10.6 12.0 L5.4 16.6 Z M12.4 7.4 L17.6 12.0 L12.4 16.6 Z',
+      paths: [
+        'M5.2 6.8 Q8.2 9.4 11.4 12.0 Q8.2 14.6 5.2 17.2 Q4.9 12.0 5.2 6.8 Z',
+        'M12.2 6.8 Q15.2 9.4 18.4 12.0 Q15.2 14.6 12.2 17.2 Q11.9 12.0 12.2 6.8 Z'
+      ]
+    },
+    disc: {
+      accent: 'M12.0 4.6 Q19.2 4.8 19.4 12.0 Q19.2 19.2 12.0 19.4 Q4.8 19.2 4.6 12.0 Q4.8 4.8 12.0 4.6 Z',
+      paths: [
+        'M12.0 4.1 Q19.7 4.3 19.9 12.0 Q19.7 19.7 12.0 19.9 Q4.3 19.7 4.1 12.0 Q4.3 4.3 12.0 4.1 Z',
+        'M12.0 9.6 Q14.3 9.7 14.4 12.0 Q14.3 14.3 12.0 14.4 Q9.7 14.3 9.6 12.0 Q9.7 9.7 12.0 9.6 Z',
+        'M7.4 8.2 Q8.5 6.9 10.1 6.4'
+      ]
+    },
+    cassette: {
+      accent: 'M4.0 6.8 Q12.0 6.3 20.0 6.8 L19.8 17.4 Q12.0 17.9 4.2 17.4 Z',
+      paths: [
+        'M3.6 6.4 Q12.0 5.9 20.4 6.4 Q20.8 12.0 20.3 17.6 Q12.0 18.1 3.7 17.6 Q3.2 12.0 3.6 6.4 Z',
+        'M8.1 10.6 Q9.5 10.7 9.6 12.0 Q9.5 13.3 8.1 13.4 Q6.7 13.3 6.6 12.0 Q6.7 10.7 8.1 10.6 Z',
+        'M15.9 10.6 Q17.3 10.7 17.4 12.0 Q17.3 13.3 15.9 13.4 Q14.5 13.3 14.4 12.0 Q14.5 10.7 15.9 10.6 Z',
+        'M9.8 12.0 L14.2 12.0',
+        'M6.6 17.6 L7.8 15.2 L16.2 15.2 L17.4 17.6'
+      ]
+    },
+    list: {
+      paths: [
+        'M8.6 6.6 Q14.0 6.3 19.4 6.7',
+        'M8.6 12.0 Q14.0 11.7 19.4 12.1',
+        'M8.6 17.4 Q14.0 17.1 19.4 17.5',
+        'M4.5 6.6 L5.2 6.6 M4.5 12.0 L5.2 12.0 M4.5 17.4 L5.2 17.4'
+      ]
     }
   };
 
@@ -605,6 +659,121 @@
     `;
   }
 
+  /**
+   * Builds a Sketchy hand-drawn animated scene for the Focus Music Deck ('vinyl' | 'cassette' | 'bunny')
+   */
+  function buildMusicIllustration(skin = 'vinyl', isPlaying = false) {
+    if (skin === 'cassette') {
+      const spinCls = isPlaying ? 'sketchy-spin-slow is-spinning' : 'sketchy-spin-slow';
+      return `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 126" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full max-h-[124px]" aria-hidden="true">
+          <!-- Cassette shadow & body -->
+          <path d="M36 22 Q130 17 226 22 Q231 66 226 108 Q130 113 36 108 Q31 66 36 22 Z" fill="var(--card-bg, #ffffff)" stroke-width="2.6"/>
+          <path d="M40 24 Q130 19 222 24 L220 50 Q130 47 42 50 Z" fill="var(--sketch-accent, #fbcfe8)" fill-opacity="0.58" stroke="none"/>
+          <path d="M42 50 Q130 47 220 50" stroke-width="1.6" opacity="0.65"/>
+          <path d="M52 34 Q130 31 198 35" stroke-width="1.8" stroke-dasharray="6 5" opacity="0.55"/>
+          <!-- Window between reels -->
+          <path d="M68 57 Q130 54 192 57 Q195 70 192 82 Q130 85 68 82 Q65 70 68 57 Z" fill="#fef08a" fill-opacity="0.28" stroke-width="2"/>
+          <path d="M104 64 L156 64 M104 75 L156 75" stroke-width="1.6" opacity="0.65"/>
+          <!-- Left Reel -->
+          <g class="${spinCls}" style="transform-origin: 86px 69px;">
+            <circle cx="86" cy="69" r="14" fill="var(--card-bg, #ffffff)" stroke-width="2.1"/>
+            <circle cx="86" cy="69" r="4.5" stroke-width="1.8"/>
+            <path d="M86 58 L86 64 M86 74 L86 80 M75 69 L81 69 M91 69 L97 69" stroke-width="1.7"/>
+          </g>
+          <!-- Right Reel -->
+          <g class="${spinCls}" style="transform-origin: 174px 69px;">
+            <circle cx="174" cy="69" r="14" fill="var(--card-bg, #ffffff)" stroke-width="2.1"/>
+            <circle cx="174" cy="69" r="4.5" stroke-width="1.8"/>
+            <path d="M174 58 L174 64 M174 74 L174 80 M163 69 L169 69 M179 69 L185 69" stroke-width="1.7"/>
+          </g>
+          <!-- Bottom capstan plate -->
+          <path d="M72 108 L82 90 Q130 88 178 90 L188 108" fill="#bbf7d0" fill-opacity="0.35" stroke-width="2"/>
+          <circle cx="96" cy="99" r="2.2" stroke-width="1.8"/>
+          <circle cx="164" cy="99" r="2.2" stroke-width="1.8"/>
+          ${isPlaying ? `
+            <g class="sketchy-twinkle">
+              <path d="M236 28 L236 42 Q232 45 229 43 Q227 40 231 38 L236 37" stroke-width="2"/>
+              <path d="M20 34 L20 26 M16 30 L24 30" stroke-width="1.8"/>
+            </g>
+          ` : ''}
+        </svg>
+      `;
+    }
+
+    if (skin === 'bunny') {
+      const bobCls = isPlaying ? 'sketchy-bunny-bob' : '';
+      return `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 126" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full max-h-[124px]" aria-hidden="true">
+          <!-- Desk blanket wash -->
+          <path d="M36 96 Q130 88 224 96 L220 116 Q130 120 40 116 Z" fill="#fef08a" fill-opacity="0.35" stroke="none"/>
+          <path d="M32 98 Q130 89 228 98" stroke-width="2.2"/>
+          <g class="${bobCls}">
+            <!-- Bunny Ears -->
+            <path d="M107 48 Q95 14 106 10 Q117 11 120 42" fill="#fbcfe8" fill-opacity="0.5" stroke-width="2.3"/>
+            <path d="M140 42 Q143 11 154 10 Q165 14 153 48" fill="#fbcfe8" fill-opacity="0.5" stroke-width="2.3"/>
+            <!-- Headphones Band -->
+            <path d="M90 66 Q91 34 130 33 Q169 34 170 66" stroke-width="3.2"/>
+            <!-- Head -->
+            <path d="M96 67 Q96 43 130 43 Q164 43 164 67 Q163 92 130 93 Q97 92 96 67 Z" fill="var(--card-bg, #ffffff)" stroke-width="2.5"/>
+            <!-- Ear Cups -->
+            <path d="M84 58 Q96 56 97 68 Q97 82 86 82 Q79 80 80 68 Q80 60 84 58 Z" fill="#bbf7d0" fill-opacity="0.75" stroke-width="2.2"/>
+            <path d="M176 58 Q164 56 163 68 Q163 82 174 82 Q181 80 180 68 Q180 60 176 58 Z" fill="#bbf7d0" fill-opacity="0.75" stroke-width="2.2"/>
+            <!-- Chill closed eyes, cheeks & smile -->
+            <path d="M111 66 Q115 62 119 66 M141 66 Q145 62 149 66" stroke-width="2.1"/>
+            <ellipse cx="108" cy="74" rx="4.5" ry="2.5" fill="#fda4af" fill-opacity="0.65" stroke="none"/>
+            <ellipse cx="152" cy="74" rx="4.5" ry="2.5" fill="#fda4af" fill-opacity="0.65" stroke="none"/>
+            <path d="M126 73 Q130 78 134 73" stroke-width="2"/>
+          </g>
+          ${isPlaying ? `
+            <g class="sketchy-twinkle">
+              <path d="M52 44 L52 60 Q47 63 44 60 Q43 56 48 55 L52 54" stroke-width="2.1"/>
+              <path d="M204 36 L204 54 L218 50 L218 33 Z" stroke-width="2"/>
+              <path d="M62 24 L62 32 M58 28 L66 28" stroke-width="1.8"/>
+              <path d="M196 74 Q205 68 198 60" stroke-width="1.7"/>
+            </g>
+          ` : `
+            <path d="M190 42 Q198 38 195 47 L203 44" stroke-width="1.8" opacity="0.65"/>
+          `}
+        </svg>
+      `;
+    }
+
+    // Default 'vinyl': Sketchy spinning turntable record + tonearm
+    const spinCls = isPlaying ? 'sketchy-spin-slow is-spinning' : 'sketchy-spin-slow';
+    const armStyle = isPlaying ? 'transform: rotate(-16deg);' : 'transform: rotate(-36deg);';
+    return `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 126" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" class="w-full h-full max-h-[124px]" aria-hidden="true">
+        <!-- Turntable deck base -->
+        <path d="M40 16 Q130 12 214 16 Q219 64 214 110 Q130 115 40 110 Q35 64 40 16 Z" fill="var(--card-bg, #ffffff)" stroke-width="2.4"/>
+        <!-- Vinyl Disc -->
+        <g class="${spinCls}" style="transform-origin: 108px 63px;">
+          <circle cx="108" cy="63" r="41" fill="#292524" fill-opacity="0.88" stroke-width="2.4"/>
+          <circle cx="108" cy="63" r="32" stroke="#fafaf9" stroke-width="1.1" opacity="0.35" stroke-dasharray="18 10"/>
+          <circle cx="108" cy="63" r="24" stroke="#fafaf9" stroke-width="1.1" opacity="0.3" stroke-dasharray="12 8"/>
+          <circle cx="108" cy="63" r="14" fill="#fbcfe8" stroke-width="2"/>
+          <circle cx="108" cy="63" r="3.6" fill="var(--card-bg, #ffffff)" stroke-width="1.8"/>
+          <path d="M98 57 Q108 51 118 57" stroke="#be185d" stroke-width="1.5" opacity="0.7"/>
+        </g>
+        <!-- Pivot & Tonearm -->
+        <circle cx="186" cy="34" r="8" fill="#fef08a" fill-opacity="0.7" stroke-width="2"/>
+        <g style="transform-origin: 186px 34px; transition: transform 0.35s ease; ${armStyle}">
+          <path d="M186 34 L172 78 L161 88" stroke-width="2.6"/>
+          <path d="M157 85 L165 91 L161 95 L153 89 Z" fill="#fda4af" stroke-width="1.8"/>
+        </g>
+        <!-- Deck power / speed dots -->
+        <circle cx="188" cy="96" r="4" fill="${isPlaying ? '#4ade80' : '#fda4af'}" stroke-width="1.8"/>
+        <path d="M168 96 L176 96" stroke-width="2"/>
+        ${isPlaying ? `
+          <g class="sketchy-twinkle">
+            <path d="M234 40 L234 55 Q230 58 227 55 Q225 51 230 50 L234 49" stroke-width="2"/>
+            <path d="M24 38 L24 46 M20 42 L28 42" stroke-width="1.8"/>
+          </g>
+        ` : ''}
+      </svg>
+    `;
+  }
+
   function hydrate(root = document) {
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('[data-sketchy]').forEach(el => {
@@ -664,7 +833,14 @@
     cloud: { name: 'Đám Mây Đồng Bộ', cat: 'work', desc: 'Lưu trực tuyến lên server' },
     history: { name: 'Xem Lại Quá Khứ', cat: 'work', desc: 'Lịch sử ngày, tuần, tháng' },
     'chevron-left': { name: 'Mũi Tên Trái', cat: 'work', desc: 'Lùi ngày, tuần, tháng' },
-    'chevron-right': { name: 'Mũi Tên Phải', cat: 'work', desc: 'Tiến ngày, tuần, tháng' }
+    'chevron-right': { name: 'Mũi Tên Phải', cat: 'work', desc: 'Tiến ngày, tuần, tháng' },
+    'skip-back': { name: 'Bài Trước', cat: 'chill', desc: 'Quay lại bài nhạc trước' },
+    'skip-forward': { name: 'Bài Tiếp', cat: 'chill', desc: 'Chuyển sang bài tiếp theo' },
+    rewind: { name: 'Tua Lùi', cat: 'chill', desc: 'Tua lùi 10 giây' },
+    'fast-forward': { name: 'Tua Nhanh', cat: 'chill', desc: 'Tua nhanh 10 giây' },
+    disc: { name: 'Đĩa Than', cat: 'chill', desc: 'Đĩa xoay nghe nhạc' },
+    cassette: { name: 'Băng Cát-Xét', cat: 'chill', desc: 'Máy phát nhạc retro' },
+    list: { name: 'Danh Sách Phát', cat: 'work', desc: 'Danh sách bài nhạc' }
   };
 
   // Export catalog for "Sketchy Vẽ Tay" tab in Icon Picker modal
@@ -687,6 +863,7 @@
   global.Sketchy = {
     icon: buildIconSVG,
     emptyState: buildEmptyIllustration,
+    musicIllustration: buildMusicIllustration,
     hydrate,
     CATALOG,
     names: Object.keys(ICONS)

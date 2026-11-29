@@ -30,7 +30,7 @@
   </script>
   <!-- html2canvas for 1-image export -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=20261130-6">
+  <link rel="stylesheet" href="style.css?v=20261130-7">
 </head>
 <body class="transition-colors duration-200">
 
@@ -815,39 +815,124 @@
     <!-- Rendered for capture -->
   </div>
 
-  <!-- Floating Focus Music & YouTube Widget ("Đài Radio Bàn Học") -->
-  <div id="music-widget" class="fixed bottom-2 left-2 right-2 sm:right-auto sm:bottom-4 sm:left-4 z-40 w-auto sm:w-[340px] sm:max-w-[92vw] max-h-[85dvh] overflow-y-auto sketch-box bg-white dark:bg-stone-900 p-0 hidden no-print">
+  <!-- Floating Focus Music & YouTube Widget ("Đài Radio & Sổ Nhạc Sketchy") -->
+  <div id="music-widget" class="fixed bottom-2 left-2 right-2 sm:right-auto sm:bottom-4 sm:left-4 z-40 w-auto sm:w-[356px] sm:max-w-[92vw] max-h-[86dvh] overflow-y-auto sketch-box bg-white dark:bg-stone-900 p-0 hidden no-print">
     <div class="washi-tape mint"></div>
     <div class="drag-window-handle px-4 py-2.5 border-b-2 border-stone-800 dark:border-stone-200 flex items-center justify-between bg-emerald-50 dark:bg-emerald-950/40 rounded-t-2xl cursor-grab active:cursor-grabbing select-none" title="Kéo thanh tiêu đề để di chuyển khung">
-      <div class="flex items-center gap-1.5">
-        <span data-sketchy="grip" data-size="14" class="opacity-50"></span>
-        <span data-sketchy="headphones" data-size="17" data-accent="#a7f3d0"></span>
-        <span class="font-black text-xs text-stone-800 dark:text-stone-100">Đài Radio &amp; YouTube Bàn Học</span>
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span data-sketchy="grip" data-size="14" class="opacity-50 flex-shrink-0"></span>
+        <span data-sketchy="headphones" data-size="17" data-accent="#a7f3d0" class="flex-shrink-0"></span>
+        <span class="font-black text-xs text-stone-800 dark:text-stone-100 truncate">Đài Radio &amp; Sổ Nhạc Sketchy</span>
       </div>
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1.5 flex-shrink-0">
         <button id="btn-minimize-music" class="px-1.5 py-0.5 rounded hover:bg-emerald-200 dark:hover:bg-stone-800 text-xs font-black" title="Thu gọn xuống góc">—</button>
         <button id="btn-close-music" class="px-1.5 py-0.5 rounded hover:bg-rose-200 dark:hover:bg-stone-800 text-xs font-black" title="Đóng">✕</button>
       </div>
     </div>
 
     <div class="p-3 space-y-2.5 text-xs">
-      <!-- Music Tabs -->
-      <div class="flex gap-1.5 bg-stone-100 dark:bg-stone-800 p-1 rounded-xl border border-stone-800 dark:border-stone-500">
-        <button type="button" data-tab="youtube" class="btn-music-tab flex-1 py-1.5 rounded-lg font-black bg-rose-300 text-stone-900 border border-stone-800 transition inline-flex items-center justify-center gap-1.5">
-          <span data-sketchy="youtube" data-size="15" data-accent="#fecdd3"></span>
+      <!-- Sketchy Music Deck Visual & Shared Controls -->
+      <div id="sketchy-music-deck" class="rounded-2xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50/80 dark:bg-stone-950/70 p-2 space-y-2 shadow-[2px_2px_0px_var(--line-color)]">
+        <!-- Skin & Mode Switcher Row -->
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1 bg-white dark:bg-stone-800 p-0.5 rounded-xl border border-stone-800 dark:border-stone-500">
+            <button type="button" data-skin="vinyl" class="btn-deck-skin px-2 py-0.5 rounded-lg text-[10px] font-black bg-pink-200 text-stone-900 inline-flex items-center gap-1" title="Đĩa xoay">
+              <span data-sketchy="disc" data-size="12"></span><span>Đĩa</span>
+            </button>
+            <button type="button" data-skin="cassette" class="btn-deck-skin px-2 py-0.5 rounded-lg text-[10px] font-bold text-stone-600 dark:text-stone-300 inline-flex items-center gap-1" title="Máy cát-xét">
+              <span data-sketchy="cassette" data-size="12"></span><span>Băng</span>
+            </button>
+            <button type="button" data-skin="bunny" class="btn-deck-skin px-2 py-0.5 rounded-lg text-[10px] font-bold text-stone-600 dark:text-stone-300 inline-flex items-center gap-1" title="Thỏ chill">
+              <span data-sketchy="rabbit" data-size="12"></span><span>Thỏ</span>
+            </button>
+          </div>
+
+          <button type="button" id="btn-toggle-deck-video" class="hidden px-2 py-0.5 rounded-lg border border-stone-800 dark:border-stone-400 bg-amber-100 dark:bg-stone-800 hover:bg-amber-200 text-[10px] font-black text-stone-800 dark:text-stone-100 inline-flex items-center gap-1 transition" title="Chuyển giữa giao diện hình vẽ và khung video YouTube">
+            <span data-sketchy="eye" data-size="12"></span>
+            <span id="deck-video-toggle-label">Xem Video</span>
+          </button>
+        </div>
+
+        <!-- Stage Container (Holds YouTube iframe underneath + Sketchy Illustration Cover on top) -->
+        <div id="music-stage-box" class="relative w-full aspect-video rounded-xl overflow-hidden border-2 border-stone-800 dark:border-stone-500 bg-stone-950">
+          <!-- YouTube Embed Frame (runs with controls=0 underneath Sketchy cover when Hình vẽ mode is active) -->
+          <div id="yt-player-container" class="w-full h-full flex items-center justify-center text-stone-400 text-[11px] text-center bg-stone-950">
+            <span class="p-3">Chọn nhạc Chill, MP3 hoặc tìm YouTube bên dưới</span>
+          </div>
+
+          <!-- Pure Sketchy Drawn Deck Cover Overlay -->
+          <div id="sketchy-deck-cover" class="absolute inset-0 z-10 music-deck-stage flex flex-col justify-between p-2 text-stone-800 dark:text-stone-100">
+            <div class="flex items-center justify-between gap-1.5">
+              <span id="deck-source-badge" class="px-2 py-0.5 rounded-full bg-emerald-200 text-stone-900 border border-stone-800 text-[9.5px] font-black flex-shrink-0">Sẵn sàng</span>
+              <a id="btn-open-yt-external" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="text-[10px] font-black text-rose-600 dark:text-rose-400 hover:underline hidden flex-shrink-0">Mở YouTube ↗</a>
+            </div>
+
+            <div id="sketchy-deck-illustration" class="flex-1 min-h-0 flex items-center justify-center py-0.5"></div>
+
+            <div class="text-center px-1">
+              <div id="deck-track-title" class="text-[11px] font-black truncate text-stone-800 dark:text-stone-100">Chọn một bản nhạc để thư giãn ✨</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hidden HTML5 Audio Element for Ad-Free MP3 Mode -->
+        <audio id="mp3-audio-player" preload="metadata" class="hidden"></audio>
+
+        <!-- Progress Seekbar -->
+        <div class="flex items-center gap-2 px-0.5">
+          <span id="music-time-cur" class="text-[10px] font-bold font-mono text-stone-600 dark:text-stone-300 w-9 text-right flex-shrink-0">00:00</span>
+          <input type="range" id="music-seek-slider" min="0" max="100" value="0" aria-label="Thanh tua nhạc" class="music-seek-range flex-1 min-w-0">
+          <span id="music-time-total" class="text-[10px] font-bold font-mono text-stone-600 dark:text-stone-300 w-9 flex-shrink-0">00:00</span>
+        </div>
+
+        <!-- Unified Hand-Drawn Transport Controls (Prev / Rewind / Play-Pause / Forward / Next) -->
+        <div class="flex items-center justify-center gap-1.5">
+          <button type="button" id="btn-music-prev" class="btn-cute bg-white dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 p-2" title="Bài trước">
+            <span data-sketchy="skip-back" data-size="14"></span>
+          </button>
+          <button type="button" id="btn-music-rewind" class="btn-cute bg-white dark:bg-stone-800 hover:bg-sky-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 px-2 py-1.5 text-[10px] font-black" title="Lùi 10 giây">
+            <span data-sketchy="rewind" data-size="13"></span><span>10s</span>
+          </button>
+          <button type="button" id="btn-music-play-pause" class="btn-cute bg-pink-300 hover:bg-pink-400 text-stone-900 px-3.5 py-2 font-black" title="Phát / Tạm dừng">
+            <span id="icon-music-play-pause" data-sketchy="play" data-size="16"></span>
+          </button>
+          <button type="button" id="btn-music-forward" class="btn-cute bg-white dark:bg-stone-800 hover:bg-sky-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 px-2 py-1.5 text-[10px] font-black" title="Tua tới 10 giây">
+            <span>10s</span><span data-sketchy="fast-forward" data-size="13"></span>
+          </button>
+          <button type="button" id="btn-music-next" class="btn-cute bg-white dark:bg-stone-800 hover:bg-amber-100 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 p-2" title="Bài tiếp theo">
+            <span data-sketchy="skip-forward" data-size="14"></span>
+          </button>
+        </div>
+
+        <!-- Master Volume -->
+        <div class="flex items-center gap-2 px-1">
+          <span data-sketchy="volume" data-size="14" class="opacity-80 flex-shrink-0"></span>
+          <input type="range" id="music-volume" min="0" max="100" value="45" aria-label="Âm lượng" class="flex-1 accent-emerald-500 cursor-pointer">
+          <span id="music-volume-pct" class="text-[10px] font-black text-stone-600 dark:text-stone-300 w-7 text-right">45%</span>
+        </div>
+      </div>
+
+      <!-- Music Source Tabs (YouTube / Link MP3 Không QC / Chill Offline) -->
+      <div class="flex gap-1 bg-stone-100 dark:bg-stone-800 p-1 rounded-xl border border-stone-800 dark:border-stone-500">
+        <button type="button" data-tab="youtube" class="btn-music-tab flex-1 py-1.5 rounded-lg font-black bg-rose-300 text-stone-900 border border-stone-800 transition inline-flex items-center justify-center gap-1 text-[11px]">
+          <span data-sketchy="youtube" data-size="14" data-accent="#fecdd3"></span>
           <span>YouTube</span>
         </button>
-        <button type="button" data-tab="ambient" class="btn-music-tab flex-1 py-1.5 rounded-lg font-bold text-stone-600 dark:text-stone-300 transition inline-flex items-center justify-center gap-1.5">
-          <span data-sketchy="music" data-size="15" data-accent="#a7f3d0"></span>
-          <span>Nhạc Chill Offline</span>
+        <button type="button" data-tab="mp3" class="btn-music-tab flex-1 py-1.5 rounded-lg font-bold text-stone-600 dark:text-stone-300 transition inline-flex items-center justify-center gap-1 text-[11px]">
+          <span data-sketchy="disc" data-size="14" data-accent="#ddd6fe"></span>
+          <span>Link MP3</span>
+        </button>
+        <button type="button" data-tab="ambient" class="btn-music-tab flex-1 py-1.5 rounded-lg font-bold text-stone-600 dark:text-stone-300 transition inline-flex items-center justify-center gap-1 text-[11px]">
+          <span data-sketchy="music" data-size="14" data-accent="#a7f3d0"></span>
+          <span>Chill Offline</span>
         </button>
       </div>
 
       <!-- YouTube Panel -->
       <div id="music-panel-youtube" class="space-y-2">
         <div class="flex gap-1.5">
-          <input type="text" id="input-yt-url" placeholder="Dán link YouTube hoặc nhập tên bài hát..." class="flex-1 px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50 dark:bg-stone-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
-          <button type="button" id="btn-play-yt" class="btn-cute bg-rose-400 hover:bg-rose-500 text-stone-900 px-3 py-1 text-xs inline-flex items-center gap-1">
+          <input type="text" id="input-yt-url" placeholder="Dán link YouTube hoặc nhập tên bài hát..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50 dark:bg-stone-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
+          <button type="button" id="btn-play-yt" class="btn-cute bg-rose-400 hover:bg-rose-500 text-stone-900 px-3 py-1 text-xs inline-flex items-center gap-1 flex-shrink-0">
             <span data-sketchy="play" data-size="13"></span>
             <span>Phát</span>
           </button>
@@ -864,23 +949,34 @@
         <!-- Dynamic YouTube Search Quick Switcher -->
         <div id="yt-search-results" class="hidden flex items-center gap-1 overflow-x-auto no-scrollbar drag-scroll-x pb-0.5"></div>
 
-        <!-- Video Embed Frame -->
-        <div id="yt-player-container" class="w-full aspect-video rounded-xl overflow-hidden border-2 border-stone-800 dark:border-stone-500 bg-stone-950 flex items-center justify-center text-stone-400 text-[11px] text-center">
-          <span class="p-3">Chọn một kênh mẫu hoặc dán link YouTube để phát ngay tại đây</span>
-        </div>
-
-        <div class="flex items-center justify-between text-[11px]">
-          <span id="yt-current-title" class="font-bold text-stone-600 dark:text-stone-300 truncate max-w-[190px]">Chưa chọn video</span>
-          <a id="btn-open-yt-external" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="font-bold text-rose-600 dark:text-rose-400 hover:underline hidden">Mở tab YouTube ↗</a>
+        <div class="flex items-center justify-between text-[10.5px] text-stone-500 dark:text-stone-400">
+          <span id="yt-current-title" class="font-bold truncate max-w-[240px]">Chế độ ẩn video mặc định (controls=0)</span>
         </div>
         <p id="yt-file-protocol-tip" class="text-[10px] text-stone-500 dark:text-stone-400 leading-tight hidden">
-          Mẹo: Mở ứng dụng bằng <strong>Mo-Thoi-Gian-Bieu.bat</strong> (chạy qua localhost) để xem YouTube trực tiếp không bị Lỗi 153, hoặc bấm <strong>Mở tab YouTube ↗</strong>.
+          Mẹo: Mở ứng dụng bằng <strong>Mo-Thoi-Gian-Bieu.bat</strong> (chạy qua localhost) để xem YouTube trực tiếp không bị Lỗi 153, hoặc bấm <strong>Mở YouTube ↗</strong>.
         </p>
       </div>
 
-      <!-- Offline Ambient Synth Panel -->
-      <div id="music-panel-ambient" class="hidden space-y-2.5">
-        <p class="text-[11px] text-stone-500 dark:text-stone-400 font-medium">Chạy 100% trực tiếp trên trình duyệt, không cần mạng hay tài khoản:</p>
+      <!-- Ad-Free MP3 Link Playlist Panel -->
+      <div id="music-panel-mp3" class="hidden space-y-2">
+        <p class="text-[10.5px] text-emerald-700 dark:text-emerald-300 font-bold">
+          Phát trực tiếp link MP3 / Audio URL · 100% không quảng cáo, điều khiển tua/đổi bài đầy đủ:
+        </p>
+        <div class="space-y-1.5">
+          <input type="url" id="input-mp3-url" placeholder="Dán link nhạc (.mp3 / .ogg / .wav / audio URL)..." class="w-full px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50 dark:bg-stone-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-400">
+          <div class="flex gap-1.5">
+            <input type="text" id="input-mp3-title" placeholder="Tên bài hát (tùy chọn)..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50 dark:bg-stone-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-400">
+            <button type="button" id="btn-add-mp3" class="btn-cute bg-purple-300 hover:bg-purple-400 text-stone-900 px-3 py-1 text-xs inline-flex items-center gap-1 flex-shrink-0">
+              <span data-sketchy="plus" data-size="13"></span><span>Thêm &amp; Phát</span>
+            </button>
+          </div>
+        </div>
+        <div id="mp3-playlist-list" class="max-h-[145px] overflow-y-auto space-y-1 pr-0.5"></div>
+      </div>
+
+      <!-- Offline Ambient Synth Panel (100% Web Audio, Zero Ads) -->
+      <div id="music-panel-ambient" class="hidden space-y-2">
+        <p class="text-[10.5px] text-stone-500 dark:text-stone-400 font-medium">Chạy 100% trực tiếp trên trình duyệt, không cần mạng hay quảng cáo:</p>
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" data-preset="lofi" class="btn-ambient-preset p-2 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-pink-50 dark:bg-stone-800 font-bold text-left hover:bg-pink-100 transition inline-flex items-center gap-1.5"><span data-sketchy="music" data-size="15"></span><span>Lofi Piano</span></button>
           <button type="button" data-preset="rain" class="btn-ambient-preset p-2 rounded-xl border-2 border-stone-800 dark:border-stone-400 bg-sky-50 dark:bg-stone-800 font-bold text-left hover:bg-sky-100 transition inline-flex items-center gap-1.5"><span data-sketchy="rain" data-size="15"></span><span>Tiếng Mưa</span></button>
@@ -889,13 +985,9 @@
         </div>
 
         <div class="flex items-center justify-between gap-2 pt-1 border-t border-dashed border-stone-300 dark:border-stone-700">
-          <button type="button" id="btn-ambient-toggle" class="btn-cute bg-emerald-300 hover:bg-emerald-400 text-stone-900 px-3 py-1.5 text-xs inline-flex items-center gap-1"><span data-sketchy="play" data-size="14"></span><span>Phát Nhạc</span></button>
-          <div class="flex items-center gap-1.5 flex-1">
-            <span data-sketchy="volume" data-size="15" class="opacity-80"></span>
-            <input type="range" id="music-volume" min="0" max="100" value="45" class="w-full accent-emerald-500 cursor-pointer">
-          </div>
+          <button type="button" id="btn-ambient-toggle" class="btn-cute bg-emerald-300 hover:bg-emerald-400 text-stone-900 px-3 py-1 text-xs inline-flex items-center gap-1"><span data-sketchy="play" data-size="14"></span><span>Phát Nhạc</span></button>
+          <div id="ambient-status-label" class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 truncate">Đang tạm dừng</div>
         </div>
-        <div id="ambient-status-label" class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 text-center">Đang tạm dừng</div>
       </div>
     </div>
   </div>
@@ -1354,12 +1446,12 @@
   <div id="toast-container" class="fixed bottom-16 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 pointer-events-none items-center w-[calc(100vw-1.5rem)] sm:w-auto max-w-sm"></div>
 
   <!-- Sketchy Hand-Drawn SVG Icons & Animated Illustrations Engine -->
-  <script src="sketchy.js?v=20261130-6"></script>
+  <script src="sketchy.js?v=20261130-7"></script>
   <!-- Main Application Script -->
-  <script src="app.js?v=20261130-6"></script>
+  <script src="app.js?v=20261130-7"></script>
   <!-- Authentication & Backend Sync Client -->
-  <script src="auth.js?v=20261130-6"></script>
+  <script src="auth.js?v=20261130-7"></script>
   <!-- Studio Features Script (AI Assistant, Music & YouTube Player, Pomodoro & Live Tracker) -->
-  <script src="studio.js?v=20261130-6"></script>
+  <script src="studio.js?v=20261130-7"></script>
 </body>
 </html>

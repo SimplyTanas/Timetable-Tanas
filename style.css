@@ -1550,6 +1550,56 @@ button:hover .sketchy-hover-wiggle,
   color: #1c1917;
 }
 
+@keyframes sketchySpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.sketchy-spin-slow {
+  animation: sketchySpin 6s linear infinite;
+  animation-play-state: paused;
+}
+
+.sketchy-spin-slow.is-spinning {
+  animation-play-state: running;
+}
+
+.music-deck-stage {
+  background-color: var(--bg-paper);
+  background-image: radial-gradient(var(--dot-color) 1.15px, transparent 1.15px);
+  background-size: 14px 14px;
+}
+
+.music-seek-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--line-color);
+  background: linear-gradient(90deg, #f9a8d4 var(--seek-pct, 0%), rgba(120, 113, 108, 0.18) var(--seek-pct, 0%));
+  cursor: pointer;
+}
+
+.music-seek-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #fef08a;
+  border: 2px solid var(--line-color);
+  box-shadow: 1.5px 1.5px 0px var(--line-color);
+}
+
+.music-seek-range::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #fef08a;
+  border: 2px solid var(--line-color);
+  box-shadow: 1.5px 1.5px 0px var(--line-color);
+}
+
 @media (max-width: 767px) {
   .day-week-strip {
     display: flex;
