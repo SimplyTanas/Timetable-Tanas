@@ -16,6 +16,7 @@
   const STUDIO_PREFS_KEY = 'schedule_app_studio_prefs_v1';
   const MP3_STORAGE_KEY = 'schedule_app_mp3_tracks_v1';
   const DECK_SKIN_KEY = 'schedule_app_deck_skin_v1';
+  const LAST_TRACK_KEY = 'schedule_app_last_track_v1';
 
   const AMBIENT_PRESETS_ORDER = ['lofi', 'rain', 'ocean', 'focus'];
   const AMBIENT_PRESET_NAMES = {
@@ -129,6 +130,7 @@
     }
 
     currentAmbientPreset = AMBIENT_PRESETS_ORDER.includes(preset) ? preset : 'lofi';
+    cleanupTrackMediaResources('ambient');
     ambientPlaying = true;
     deckState.source = 'ambient';
     deckState.isPlaying = true;
@@ -136,6 +138,8 @@
     deckState.currentTime = 0;
     deckState.duration = 0;
     deckState.ytHasIframe = false;
+    deckState.pendingSeekSec = 0;
+    saveLastTrackSnapshot(true);
 
     if (preset === 'rain') {
       const src = ctx.createBufferSource();
@@ -271,6 +275,7 @@
     ytHasIframe: false,
     activeYtUrl: '',
     activeYtId: '',
+    pendingSeekSec: 0,
     mp3Tracks: (() => {
       try {
         const raw = JSON.parse(localStorage.getItem(MP3_STORAGE_KEY) || '[]');
@@ -283,6 +288,138 @@
   };
   let lastRenderedDeckIllustrationKey = '';
   let ytCommandReadyTimer = null;
+  let lastTrackSavedMs = 0;
+  let ytConsecutiveErrors = 0;
+  const brokenYtIds = new Set();
+  const relatedFetchedIds = new Set();
+
+  function cleanupTrackMediaResources(nextSource = 'none') {
+    clearInterval(ytCommandReadyTimer);
+    if (nextSource !== 'ambient' && ambientPlaying) {
+      stopAmbientAudio(false);
+    }
+    const ytContainer = document.getElementById('yt-player-container');
+    if (ytContainer && (nextSource !== 'youtube' || deckState.ytHasIframe)) {
+      ytContainer.innerHTML = '';
+    }
+    if (nextSource !== 'youtube') {
+      deckState.ytHasIframe = false;
+      deckState.activeYtId = '';
+      deckState.activeYtUrl = '';
+    }
+    const mp3Audio = document.getElementById('mp3-audio-player');
+    if (mp3Audio && nextSource !== 'mp3') {
+      try {
+        mp3Audio.pause();
+        mp3Audio.removeAttribute('src');
+        mp3Audio.load();
+      } catch (_) {}
+    }
+  }
+
+  function buildLastTrackSnapshot() {
+    if (!deckState.source || deckState.source === 'none') return null;
+    const base = {
+      source: deckState.source,
+      title: String(deckState.title || '').slice(0, 140),
+      currentTime: Math.max(0, Math.floor(Number(deckState.currentTime) || 0)),
+      updatedAt: Date.now()
+    };
+    if (deckState.source === 'youtube' && deckState.activeYtUrl) {
+      return { ...base, id: deckState.activeYtId || '', watchUrl: deckState.activeYtUrl };
+    }
+    if (deckState.source === 'mp3') {
+      const tr = deckState.mp3Tracks[deckState.mp3Idx];
+      if (!tr || !tr.url) return null;
+      return { ...base, url: tr.url, title: tr.title || base.title };
+    }
+    if (deckState.source === 'ambient') {
+      return { ...base, preset: currentAmbientPreset || 'lofi', currentTime: 0 };
+    }
+    return null;
+  }
+
+  function saveLastTrackSnapshot(forceSyncRemote = false) {
+    const now = Date.now();
+    if (!forceSyncRemote && now - lastTrackSavedMs < 5000) return;
+    lastTrackSavedMs = now;
+
+    const snap = buildLastTrackSnapshot();
+    if (!snap) return;
+    try {
+      // Always overwrite a single small entry (~250 bytes) and never accumulate history
+      localStorage.setItem(LAST_TRACK_KEY, JSON.stringify(snap));
+    } catch (_) {}
+    if (forceSyncRemote) {
+      window.TanasAuth?.queueRemoteSave();
+    }
+  }
+
+  function restoreLastTrackSnapshot(snap) {
+    if (!snap || typeof snap !== 'object' || !snap.source) return false;
+    if (snap.source === 'youtube' && snap.watchUrl && parseYouTubeUrl(snap.watchUrl)) {
+      const parsed = parseYouTubeUrl(snap.watchUrl);
+      deckState.source = 'youtube';
+      deckState.title = snap.title || `Video (${parsed.id})`;
+      deckState.activeYtUrl = parsed.watchUrl;
+      deckState.activeYtId = parsed.id;
+      deckState.currentTime = Math.max(0, Number(snap.currentTime) || 0);
+      deckState.pendingSeekSec = deckState.currentTime;
+      deckState.duration = 0;
+      deckState.ytHasIframe = false;
+      deckState.isPlaying = false;
+      const inputEl = document.getElementById('input-yt-url');
+      if (inputEl) inputEl.value = parsed.watchUrl;
+      switchMusicTab('youtube');
+      updateDeckUI();
+      hydrateRelatedYouTubeQueue(parsed.id);
+      return true;
+    }
+    if (snap.source === 'mp3' && snap.url) {
+      let idx = deckState.mp3Tracks.findIndex(t => t.url === snap.url);
+      if (idx < 0 && /^https?:\/\//i.test(snap.url)) {
+        deckState.mp3Tracks.unshift({ id: `mp3_${Date.now()}`, title: snap.title || 'Nhạc MP3', url: snap.url });
+        if (deckState.mp3Tracks.length > 30) deckState.mp3Tracks.length = 30;
+        idx = 0;
+        saveMp3TracksToStorage();
+      }
+      if (idx >= 0) {
+        deckState.source = 'mp3';
+        deckState.mp3Idx = idx;
+        deckState.title = deckState.mp3Tracks[idx].title;
+        deckState.currentTime = Math.max(0, Number(snap.currentTime) || 0);
+        deckState.pendingSeekSec = deckState.currentTime;
+        deckState.duration = 0;
+        deckState.ytHasIframe = false;
+        deckState.isPlaying = false;
+        switchMusicTab('mp3');
+        renderMp3Playlist();
+        updateDeckUI();
+        return true;
+      }
+    }
+    if (snap.source === 'ambient' && AMBIENT_PRESETS_ORDER.includes(snap.preset)) {
+      currentAmbientPreset = snap.preset;
+      deckState.source = 'ambient';
+      deckState.title = AMBIENT_PRESET_NAMES[snap.preset] || snap.title || 'Nhạc Chill Offline';
+      deckState.currentTime = 0;
+      deckState.duration = 0;
+      deckState.isPlaying = false;
+      switchMusicTab('ambient');
+      updateAmbientUI();
+      return true;
+    }
+    return false;
+  }
+
+  function loadLocalLastTrack() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST_TRACK_KEY) || 'null');
+      if (saved && deckState.source === 'none') {
+        restoreLastTrackSnapshot(saved);
+      }
+    } catch (_) {}
+  }
 
   function formatDurationSec(sec) {
     const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -700,16 +837,20 @@
     if (!item) return false;
 
     if (ambientPlaying) stopAmbientAudio(false);
-    pauseYouTubeIframe(false);
+    cleanupTrackMediaResources('mp3');
     openMusicWidget('mp3');
 
     const audio = document.getElementById('mp3-audio-player');
     if (!audio) return false;
 
+    const resumeAt = (deckState.source === 'mp3' && deckState.mp3Idx === idx && deckState.pendingSeekSec > 0)
+      ? deckState.pendingSeekSec
+      : 0;
     deckState.source = 'mp3';
     deckState.mp3Idx = idx;
     deckState.title = item.title;
-    deckState.currentTime = 0;
+    deckState.currentTime = resumeAt;
+    deckState.pendingSeekSec = resumeAt;
     deckState.duration = 0;
     deckState.isPlaying = true;
     deckState.ytHasIframe = false;
@@ -725,13 +866,14 @@
         updateDeckUI();
       });
     }
+    saveLastTrackSnapshot(true);
     renderMp3Playlist();
     updateDeckUI();
     window.ScheduleAPI?.showToast(`Đang phát MP3: ${item.title}`);
     return true;
   }
 
-  function playYouTubeUrl(url, title = '', forceEmbed = false, keepSearchResults = false) {
+  function playYouTubeUrl(url, title = '', forceEmbed = false, keepSearchResults = false, startSec = 0) {
     const parsed = parseYouTubeUrl(url);
     if (!parsed) {
       window.ScheduleAPI?.showToast('Link YouTube chưa đúng định dạng.');
@@ -747,9 +889,7 @@
       lastYouTubeSearchItems = [];
     }
 
-    if (ambientPlaying) stopAmbientAudio(false);
-    pauseMp3Audio(false);
-
+    cleanupTrackMediaResources('youtube');
     openMusicWidget('youtube');
 
     const inputEl = document.getElementById('input-yt-url');
@@ -762,17 +902,20 @@
 
     const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
     const originParam = isHttp ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
+    const startSecClean = Math.max(0, Math.floor(Number(startSec) || 0));
+    const startParam = startSecClean > 2 ? `&start=${startSecClean}` : '';
     const hiddenUiParams = 'controls=0&modestbranding=1&iv_load_policy=3&disablekb=1&rel=0&playsinline=1&enablejsapi=1';
     const embedSrc = parsed.type === 'playlist'
       ? `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(parsed.id)}&autoplay=1&${hiddenUiParams}${originParam}`
-      : `https://www.youtube.com/embed/${encodeURIComponent(parsed.id)}?autoplay=1&${hiddenUiParams}${originParam}${parsed.listId ? `&list=${encodeURIComponent(parsed.listId)}` : ''}`;
+      : `https://www.youtube.com/embed/${encodeURIComponent(parsed.id)}?autoplay=1&${hiddenUiParams}${startParam}${originParam}${parsed.listId ? `&list=${encodeURIComponent(parsed.listId)}` : ''}`;
 
     const displayTitle = title || (parsed.type === 'playlist' ? 'Playlist YouTube' : `Video (${parsed.id})`);
     deckState.source = 'youtube';
     deckState.title = displayTitle;
     deckState.activeYtUrl = parsed.watchUrl;
     deckState.activeYtId = parsed.id;
-    deckState.currentTime = 0;
+    deckState.currentTime = startSecClean;
+    deckState.pendingSeekSec = 0;
     deckState.duration = 0;
 
     if (container) {
@@ -826,7 +969,11 @@
     if (tipEl) {
       tipEl.classList.toggle('hidden', isHttp);
     }
+    saveLastTrackSnapshot(true);
     updateDeckUI();
+    if (isHttp && parsed.type === 'video') {
+      hydrateRelatedYouTubeQueue(parsed.id);
+    }
     window.ScheduleAPI?.showToast(`Đang mở YouTube: ${displayTitle}`);
     return true;
   }
@@ -898,8 +1045,64 @@
       .replace(/"/g, '&quot;');
   }
 
+  function trimYouTubeQueueAroundActive(activeId = deckState.activeYtId) {
+    if (!Array.isArray(lastYouTubeSearchItems) || lastYouTubeSearchItems.length === 0) return;
+    // Drop broken videos (except keep active if it just errored mid-transition)
+    lastYouTubeSearchItems = lastYouTubeSearchItems.filter(it => !brokenYtIds.has(it.id) || it.id === activeId);
+    const curIdx = lastYouTubeSearchItems.findIndex(it => it.id === activeId);
+    // Prune already-played tracks older than 2 steps back so RAM stays bounded after every song
+    if (curIdx > 2) {
+      lastYouTubeSearchItems = lastYouTubeSearchItems.slice(curIdx - 2);
+    }
+    if (lastYouTubeSearchItems.length > 18) {
+      lastYouTubeSearchItems = lastYouTubeSearchItems.slice(0, 18);
+    }
+  }
+
+  async function hydrateRelatedYouTubeQueue(videoId) {
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return;
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    if (!isHttp) return;
+
+    trimYouTubeQueueAroundActive(videoId);
+    const curIdx = lastYouTubeSearchItems.findIndex(it => it.id === videoId);
+    const remainingAhead = curIdx >= 0 ? (lastYouTubeSearchItems.length - 1 - curIdx) : lastYouTubeSearchItems.length;
+    if (remainingAhead >= 5 || relatedFetchedIds.has(videoId)) return;
+
+    if (relatedFetchedIds.size > 30) relatedFetchedIds.clear();
+    relatedFetchedIds.add(videoId);
+
+    try {
+      const data = await fetchJsonWithTimeout(
+        `/api/youtube/related?v=${encodeURIComponent(videoId)}`,
+        { method: 'GET', credentials: 'same-origin' },
+        6500
+      );
+      if (!data || !data.ok || !Array.isArray(data.items) || !data.items.length) return;
+      if (deckState.source !== 'youtube' || deckState.activeYtId !== videoId) return;
+
+      if (lastYouTubeSearchItems.length === 0) {
+        lastYouTubeSearchItems = [{
+          id: videoId,
+          title: deckState.title || `Video (${videoId})`,
+          watchUrl: deckState.activeYtUrl || `https://www.youtube.com/watch?v=${videoId}`
+        }];
+      }
+
+      const existingIds = new Set(lastYouTubeSearchItems.map(it => it.id));
+      for (const rel of data.items) {
+        if (!rel || !rel.id || existingIds.has(rel.id) || brokenYtIds.has(rel.id)) continue;
+        existingIds.add(rel.id);
+        lastYouTubeSearchItems.push(rel);
+      }
+      trimYouTubeQueueAroundActive(videoId);
+      renderYouTubeSearchResults(lastYouTubeSearchItems, videoId);
+    } catch (_) {}
+  }
+
   function renderYouTubeSearchResults(items = [], activeId = '') {
-    lastYouTubeSearchItems = Array.isArray(items) ? items : [];
+    lastYouTubeSearchItems = Array.isArray(items) ? items.slice() : [];
+    trimYouTubeQueueAroundActive(activeId);
     const resultsEl = document.getElementById('yt-search-results');
     if (!resultsEl) return;
 
@@ -1032,11 +1235,13 @@
     // Default YouTube queue (search results if any, else study presets)
     const { list, fromSearch } = getActiveYouTubeQueue();
     if (!list.length) return { ok: false, error: 'Chưa có danh sách phát.' };
-    const curIdx = list.findIndex(item => item.id === deckState.activeYtId || item.watchUrl === deckState.activeYtUrl);
-    const nextIdx = ((curIdx < 0 ? (step > 0 ? -1 : 0) : curIdx) + step + list.length) % list.length;
-    const target = list[nextIdx];
+    const filtered = list.filter(it => !brokenYtIds.has(it.id) || it.id === deckState.activeYtId);
+    const usable = filtered.length ? filtered : list;
+    const curIdx = usable.findIndex(item => item.id === deckState.activeYtId || item.watchUrl === deckState.activeYtUrl);
+    const nextIdx = ((curIdx < 0 ? (step > 0 ? -1 : 0) : curIdx) + step + usable.length) % usable.length;
+    const target = usable[nextIdx];
     playYouTubeUrl(target.watchUrl, target.title, false, fromSearch);
-    if (fromSearch) renderYouTubeSearchResults(list, target.id);
+    if (fromSearch) renderYouTubeSearchResults(usable, target.id);
     return { ok: true, title: target.title };
   }
 
@@ -1092,7 +1297,13 @@
     if (deckState.source === 'youtube') {
       if (!deckState.ytHasIframe) {
         if (deckState.activeYtUrl) {
-          playYouTubeUrl(deckState.activeYtUrl, deckState.title, true, lastYouTubeSearchItems.length > 0);
+          playYouTubeUrl(
+            deckState.activeYtUrl,
+            deckState.title,
+            true,
+            lastYouTubeSearchItems.length > 0,
+            deckState.pendingSeekSec || deckState.currentTime || 0
+          );
           return true;
         }
         const first = YT_PRESETS_LIST[0];
@@ -1106,6 +1317,7 @@
         sendYouTubeCommand('playVideo');
         deckState.isPlaying = true;
       }
+      saveLastTrackSnapshot(true);
       updateDeckUI();
       return deckState.isPlaying;
     }
@@ -2082,6 +2294,7 @@
       musicVolume: Number.isFinite(volume) ? volume : 45,
       deckSkin: deckState.skin || 'vinyl',
       mp3Tracks: Array.isArray(deckState.mp3Tracks) ? deckState.mp3Tracks.slice(0, 30) : [],
+      lastTrack: buildLastTrackSnapshot(),
       pomoMinutes: Math.max(1, Math.min(180, Number(pomo.minutes) || 25)),
       aiProvider: ['openai', 'gemini-classic', 'gemini-interactions'].includes(aiConfig.provider)
         ? aiConfig.provider
@@ -2145,6 +2358,10 @@
       deckState.mp3Tracks = prefs.mp3Tracks.filter(t => t && typeof t.url === 'string' && /^https?:\/\//i.test(t.url)).slice(0, 30);
       saveMp3TracksToStorage();
       renderMp3Playlist();
+    }
+
+    if (prefs.lastTrack && typeof prefs.lastTrack === 'object' && deckState.source === 'none') {
+      restoreLastTrackSnapshot(prefs.lastTrack);
     }
 
     if (typeof prefs.pomoMinutes === 'number' && Number.isFinite(prefs.pomoMinutes) && !pomo.running) {
@@ -2274,6 +2491,10 @@
       mp3Audio.addEventListener('loadedmetadata', () => {
         if (deckState.source === 'mp3') {
           deckState.duration = Number.isFinite(mp3Audio.duration) ? mp3Audio.duration : 0;
+          if (deckState.pendingSeekSec > 0 && deckState.duration > deckState.pendingSeekSec) {
+            mp3Audio.currentTime = deckState.pendingSeekSec;
+            deckState.pendingSeekSec = 0;
+          }
           updateDeckUI();
         }
       });
@@ -2283,12 +2504,14 @@
           if (Number.isFinite(mp3Audio.duration) && mp3Audio.duration > 0) {
             deckState.duration = mp3Audio.duration;
           }
+          saveLastTrackSnapshot(false);
           updateDeckUI();
         }
       });
       mp3Audio.addEventListener('play', () => {
         if (deckState.source === 'mp3') {
           deckState.isPlaying = true;
+          saveLastTrackSnapshot(false);
           renderMp3Playlist();
           updateDeckUI();
         }
@@ -2296,6 +2519,7 @@
       mp3Audio.addEventListener('pause', () => {
         if (deckState.source === 'mp3') {
           deckState.isPlaying = false;
+          saveLastTrackSnapshot(true);
           renderMp3Playlist();
           updateDeckUI();
         }
@@ -2321,7 +2545,7 @@
       });
     }
 
-    // YouTube Iframe telemetry listener (controls=0 progress, state & auto-next)
+    // YouTube Iframe telemetry listener (controls=0 progress, state, error auto-skip & auto-next)
     window.addEventListener('message', (e) => {
       if (!e.origin || (!e.origin.includes('youtube.com') && !e.origin.includes('youtube-nocookie.com'))) return;
       let msg;
@@ -2331,10 +2555,31 @@
         return;
       }
       if (!msg || deckState.source !== 'youtube') return;
+
+      const ytErrCode = msg.event === 'onError'
+        ? (msg.info ?? true)
+        : msg.info?.videoData?.errorCode;
+      if (ytErrCode) {
+        if (deckState.activeYtId) {
+          if (brokenYtIds.size >= 25) brokenYtIds.clear();
+          brokenYtIds.add(deckState.activeYtId);
+        }
+        ytConsecutiveErrors += 1;
+        deckState.isPlaying = false;
+        if (ytConsecutiveErrors <= 4) {
+          window.ScheduleAPI?.showToast('Video này không khả dụng/chặn nhúng — đang chuyển bài khác...');
+          navigateDeckTrack(1);
+        } else {
+          updateDeckUI();
+        }
+        return;
+      }
+
       if (msg.event === 'infoDelivery' && msg.info) {
         let dirty = false;
         if (typeof msg.info.currentTime === 'number') {
           deckState.currentTime = msg.info.currentTime;
+          saveLastTrackSnapshot(false);
           dirty = true;
         }
         if (typeof msg.info.duration === 'number' && msg.info.duration > 0) {
@@ -2343,10 +2588,12 @@
         }
         if (typeof msg.info.playerState === 'number') {
           if (msg.info.playerState === 1) {
+            ytConsecutiveErrors = 0;
             deckState.isPlaying = true;
             dirty = true;
           } else if (msg.info.playerState === 2) {
             deckState.isPlaying = false;
+            saveLastTrackSnapshot(true);
             dirty = true;
           } else if (msg.info.playerState === 0) {
             deckState.isPlaying = false;
@@ -2381,6 +2628,7 @@
       window.TanasAuth?.queueRemoteSave();
     });
 
+    loadLocalLastTrack();
     renderMp3Playlist();
     updateDeckUI();
 
