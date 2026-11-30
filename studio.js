@@ -1563,6 +1563,7 @@
           priority: { type: 'string', enum: ['high', 'medium', 'low'], description: 'Mức độ ưu tiên.' },
           notes: { type: 'string', description: 'Ghi chú chi tiết thêm nếu có.' },
           youtubeUrl: { type: 'string', description: 'Link YouTube đính kèm nếu người dùng cung cấp.' },
+          sketchyKey: { type: 'string', description: 'Tên icon vẽ tay Sketchy phù hợp (tùy chọn): dumbbell, soccer, runner, code, flask, book, briefcase, palette, headphones, coffee, food, gamepad, cat, rabbit, sun, pencil. Nếu bỏ trống sẽ tự chọn icon vẽ tay phù hợp.' },
           subtasks: { type: 'array', items: { type: 'string' }, description: 'Danh sách các đầu việc con nhỏ bên trong nếu có.' },
           isHabit: { type: 'boolean', description: 'True nếu là thói quen lặp lại.' }
         },
@@ -1679,6 +1680,7 @@
   };
 
   let chatMessages = [];
+  let pendingAIImages = [];
   let currentInteractionId = null;
   let aiActiveController = null;
   let aiThinkingStatus = '';
@@ -1804,7 +1806,8 @@
         ? `Công việc AI vừa thêm/sửa gần nhất: id="${lastAIAffectedTask.id}" ("${lastAIAffectedTask.title}" · ${lastAIAffectedTask.boardTitle} ${lastAIAffectedTask.date} ${lastAIAffectedTask.startTime}-${lastAIAffectedTask.endTime}). Nếu người dùng bảo sửa/xóa "cái vừa thêm" hoặc "cái đó", dùng đúng id này.`
         : '',
       'Quy tắc dùng công cụ bắt buộc:',
-      '- TẠO VIỆC MỚI hoàn toàn: gọi `add_note_or_task`.',
+      '- TẠO VIỆC MỚI hoàn toàn: gọi `add_note_or_task` (icon sẽ dùng nét vẽ tay Sketchy tự động khớp nội dung, không dùng emoji/ảnh mặc định).',
+      '- KHI NGƯỜI DÙNG GỬI ẢNH (thời khóa biểu, bài tập, ảnh chụp màn hình): hãy đọc kỹ nội dung trong ảnh và thực hiện yêu cầu (lên lịch, sửa lịch, giải đáp...).',
       '- THÊM/SỬA/XÓA GHI CHÚ, ĐỔI TÊN, ĐỔI GIỜ, CHUYỂN NGÀY/THỨ cho một việc ĐÃ CÓ SẴN trong danh sách trên: BẮT BUỘC gọi `update_task` (truyền đúng `taskId` từ danh sách nếu thấy, hoặc `query` + `board`/`date`). TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để tạo thêm thẻ trùng lặp.',
       '- XÓA / HỦY / BỎ một công việc hoặc ghi chú (bao gồm "xóa cái bạn vừa thêm"): BẮT BUỘC gọi `delete_task` (truyền `taskId` hoặc `query` + `board`/`date`). Nếu người dùng chỉ muốn TẠM HỦY / NGHỈ RIÊNG TRONG TUẦN NÀY (tuần sau vẫn giữ), truyền `scope: "single_occurrence"`. TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để xóa.',
       '- TẮT / ẨN / BỎ STICKER hoặc HÌNH MINH HỌA trên thẻ công việc ("tắt sticker đi", "bỏ hết sticker", "bỏ hình ở Tập Calis"): BẮT BUỘC gọi `manage_stickers` (`action: "disable_all"` để tắt tất cả, `"enable_all"` để bật lại, hoặc `"remove_from_task"` cho 1 việc). TUYỆT ĐỐI KHÔNG nói đã tắt sticker nếu chưa gọi tool thành công!',
@@ -2081,10 +2084,14 @@
 
     container.innerHTML = chatMessages.map(msg => {
       if (msg.role === 'user') {
+        const imgsHtml = (Array.isArray(msg.images) && msg.images.length > 0)
+          ? `<div class="mb-1.5 flex flex-wrap gap-1">${msg.images.map(img => `<img src="${img.dataUrl}" alt="${formatSafeChatText(img.name || 'Ảnh đính kèm')}" class="max-h-36 max-w-full rounded-xl border border-stone-800 object-contain bg-black/20">`).join('')}</div>`
+          : '';
         return `
           <div class="flex justify-end">
             <div class="max-w-[85%] px-3 py-2 rounded-2xl rounded-tr-sm bg-indigo-500 text-white font-semibold shadow-sm border border-stone-800">
-              ${formatSafeChatText(msg.text)}
+              ${imgsHtml}
+              ${msg.text ? `<div>${formatSafeChatText(msg.text)}</div>` : ''}
             </div>
           </div>
         `;
@@ -2176,7 +2183,91 @@
     }
   }
 
-  async function callGeminiInteractions(userText, actionLabels, signal) {
+  function compressImageFileForAI(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không đọc được tệp ảnh.'));
+      reader.onload = () => {
+        const rawDataUrl = String(reader.result || '');
+        const img = new Image();
+        img.onerror = () => reject(new Error('Tệp ảnh không hợp lệ.'));
+        img.onload = () => {
+          const maxDim = 1280;
+          let w = img.naturalWidth || img.width || 1;
+          let h = img.naturalHeight || img.height || 1;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            const commaIdx = rawDataUrl.indexOf(',');
+            const mimeMatch = rawDataUrl.match(/^data:([^;]+);base64,/);
+            resolve({
+              name: file.name || 'image.png',
+              mimeType: mimeMatch ? mimeMatch[1] : (file.type || 'image/png'),
+              base64: commaIdx >= 0 ? rawDataUrl.slice(commaIdx + 1) : '',
+              dataUrl: rawDataUrl
+            });
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          const outMime = (file.type === 'image/png' && w * h <= 650000) ? 'image/png' : 'image/jpeg';
+          const outUrl = canvas.toDataURL(outMime, 0.86);
+          const commaIdx = outUrl.indexOf(',');
+          resolve({
+            name: file.name || 'image',
+            mimeType: outMime,
+            base64: commaIdx >= 0 ? outUrl.slice(commaIdx + 1) : '',
+            dataUrl: outUrl
+          });
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderAIImagePreviewBar() {
+    const bar = document.getElementById('ai-image-preview-bar');
+    if (!bar) return;
+    if (!pendingAIImages.length) {
+      bar.innerHTML = '';
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    bar.innerHTML = pendingAIImages.map((img, idx) => `
+      <div class="relative w-12 h-12 rounded-xl border-2 border-stone-800 dark:border-stone-400 overflow-hidden bg-stone-100 dark:bg-stone-800 flex-shrink-0">
+        <img src="${img.dataUrl}" alt="preview" class="w-full h-full object-cover">
+        <button type="button" data-remove-ai-img="${idx}" class="absolute top-0 right-0 w-4 h-4 bg-rose-500 text-white text-[10px] font-black leading-none flex items-center justify-center rounded-bl-lg" title="Bỏ ảnh">✕</button>
+      </div>
+    `).join('');
+  }
+
+  async function addPendingAIImageFiles(fileList) {
+    const files = Array.from(fileList || []).filter(f => f && String(f.type || '').startsWith('image/'));
+    if (!files.length) return;
+    for (const f of files) {
+      if (pendingAIImages.length >= 4) {
+        window.ScheduleAPI?.showToast?.('Chỉ đính kèm tối đa 4 ảnh mỗi lượt.');
+        break;
+      }
+      try {
+        const compressed = await compressImageFileForAI(f);
+        if (compressed && compressed.base64) {
+          pendingAIImages.push(compressed);
+        }
+      } catch (_) {}
+    }
+    renderAIImagePreviewBar();
+  }
+
+  async function callGeminiInteractions(userText, actionLabels, signal, userImages = []) {
     const model = aiConfig.model || 'gemini-3.8-flash';
     const tools = AI_TOOLS.map(t => ({
       type: 'function',
@@ -2201,10 +2292,16 @@
     );
 
     const sysInstruction = buildSystemInstruction();
+    const interactionInput = Array.isArray(userImages) && userImages.length > 0
+      ? [
+          ...(userText ? [{ type: 'text', text: userText }] : []),
+          ...userImages.map(img => ({ type: 'image', data: img.base64, mime_type: img.mimeType }))
+        ]
+      : userText;
     let payload = {
       model,
       system_instruction: sysInstruction,
-      input: userText,
+      input: interactionInput,
       tools,
       store: true
     };
@@ -2260,7 +2357,20 @@
     return 'Đã xử lý xong các thao tác bạn yêu cầu!';
   }
 
-  async function callGeminiClassic(userText, actionLabels, signal) {
+  function buildGeminiUserParts(text, images = []) {
+    const parts = [];
+    if (text) parts.push({ text });
+    if (Array.isArray(images)) {
+      images.forEach(img => {
+        if (img && img.base64 && img.mimeType) {
+          parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+        }
+      });
+    }
+    return parts.length ? parts : [{ text: '' }];
+  }
+
+  async function callGeminiClassic(userText, actionLabels, signal, userImages = []) {
     const model = aiConfig.model || 'gemini-3.8-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(aiConfig.apiKey)}`;
 
@@ -2271,19 +2381,21 @@
         ? `\n[Đã thực hiện: ${m.actions.join(' ; ')}]`
         : '';
       const txt = `${String(m.text || '').trim()}${actionNote}`.trim();
-      if (!txt) continue;
+      const imgs = role === 'user' && Array.isArray(m.images) ? m.images : [];
+      if (!txt && !imgs.length) continue;
       if (contents.length === 0 && role !== 'user') continue;
+      const msgParts = role === 'user' ? buildGeminiUserParts(txt, imgs) : [{ text: txt }];
       const prev = contents[contents.length - 1];
       if (prev && prev.role === role) {
-        prev.parts[0].text += `\n${txt}`;
+        prev.parts.push(...msgParts);
       } else {
-        contents.push({ role, parts: [{ text: txt }] });
+        contents.push({ role, parts: msgParts });
       }
     }
     if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
       contents.pop();
     }
-    contents.push({ role: 'user', parts: [{ text: userText }] });
+    contents.push({ role: 'user', parts: buildGeminiUserParts(userText, userImages) });
 
     const tools = [{
       functionDeclarations: AI_TOOLS.map(t => ({
@@ -2337,7 +2449,19 @@
     return 'Đã thực hiện xong!';
   }
 
-  async function callOpenAICompatible(userText, actionLabels, signal) {
+  function buildOpenAIMessageContent(text, images = []) {
+    if (!Array.isArray(images) || images.length === 0) return text;
+    const parts = [];
+    if (text) parts.push({ type: 'text', text });
+    images.forEach(img => {
+      if (img && img.dataUrl) {
+        parts.push({ type: 'image_url', image_url: { url: img.dataUrl } });
+      }
+    });
+    return parts;
+  }
+
+  async function callOpenAICompatible(userText, actionLabels, signal, userImages = []) {
     const endpoint = aiConfig.endpoint || 'https://api.openai.com/v1/chat/completions';
     const model = aiConfig.model || 'gpt-4o-mini';
 
@@ -2345,11 +2469,13 @@
       { role: 'system', content: buildSystemInstruction() },
       ...chatMessages.slice(-10, -1).map(m => ({
         role: m.role === 'user' ? 'user' : 'assistant',
-        content: m.role !== 'user' && Array.isArray(m.actions) && m.actions.length
-          ? `${m.text}\n[Đã thực hiện: ${m.actions.join(' ; ')}]`
-          : m.text
+        content: m.role === 'user'
+          ? buildOpenAIMessageContent(m.text, m.images)
+          : (Array.isArray(m.actions) && m.actions.length
+            ? `${m.text}\n[Đã thực hiện: ${m.actions.join(' ; ')}]`
+            : m.text)
       })),
-      { role: 'user', content: userText }
+      { role: 'user', content: buildOpenAIMessageContent(userText, userImages) }
     ];
 
     const tools = AI_TOOLS.map(t => ({
@@ -2426,10 +2552,14 @@
       return;
     }
 
-    const cleanText = (userText || '').trim();
-    if (!cleanText) return;
+    const attachedImages = pendingAIImages.slice();
+    const rawText = (userText || '').trim();
+    if (!rawText && attachedImages.length === 0) return;
+    const cleanText = rawText || 'Hãy xem ảnh này giúp mình nhé.';
 
-    chatMessages.push({ role: 'user', text: cleanText });
+    pendingAIImages = [];
+    renderAIImagePreviewBar();
+    chatMessages.push({ role: 'user', text: cleanText, images: attachedImages });
 
     if (!aiConfig.apiKey) {
       renderChatMessages();
@@ -2444,7 +2574,9 @@
 
     const controller = new AbortController();
     aiActiveController = controller;
-    aiThinkingStatus = `Đang kết nối ${aiConfig.model || 'AI'}...`;
+    aiThinkingStatus = attachedImages.length
+      ? `Đang gửi ảnh tới ${aiConfig.model || 'AI'}...`
+      : `Đang kết nối ${aiConfig.model || 'AI'}...`;
     updateAISendButtonUI(true);
     renderChatMessages();
 
@@ -2452,17 +2584,17 @@
     try {
       let reply = '';
       if (aiConfig.provider === 'openai') {
-        reply = await callOpenAICompatible(cleanText, actionLabels, controller.signal);
+        reply = await callOpenAICompatible(cleanText, actionLabels, controller.signal, attachedImages);
       } else if (aiConfig.provider === 'gemini-interactions') {
         try {
-          reply = await callGeminiInteractions(cleanText, actionLabels, controller.signal);
+          reply = await callGeminiInteractions(cleanText, actionLabels, controller.signal, attachedImages);
         } catch (err) {
           if (err && err.isUserAbort) throw err;
           setAIThinkingStatus('Đang chuyển sang cổng Gemini chuẩn...');
-          reply = await callGeminiClassic(cleanText, actionLabels, controller.signal);
+          reply = await callGeminiClassic(cleanText, actionLabels, controller.signal, attachedImages);
         }
       } else {
-        reply = await callGeminiClassic(cleanText, actionLabels, controller.signal);
+        reply = await callGeminiClassic(cleanText, actionLabels, controller.signal, attachedImages);
       }
       chatMessages.push({ role: 'assistant', text: reply, actions: actionLabels });
     } catch (error) {
@@ -2921,8 +3053,10 @@
     document.getElementById('btn-ai-clear')?.addEventListener('click', () => {
       if (aiActiveController) aiActiveController.abort('USER_ABORT');
       chatMessages = [];
+      pendingAIImages = [];
       currentInteractionId = null;
       lastAIAffectedTask = null;
+      renderAIImagePreviewBar();
       renderChatMessages();
     });
     document.getElementById('ai-provider')?.addEventListener('change', syncAIProviderUI);
@@ -2957,6 +3091,47 @@
         const prompt = btn.getAttribute('data-prompt');
         handleAISubmit(prompt);
       });
+    });
+
+    document.getElementById('btn-ai-attach-image')?.addEventListener('click', () => {
+      document.getElementById('input-ai-image')?.click();
+    });
+    document.getElementById('input-ai-image')?.addEventListener('change', (e) => {
+      if (e.target?.files?.length) addPendingAIImageFiles(e.target.files);
+      if (e.target) e.target.value = '';
+    });
+    document.getElementById('ai-image-preview-bar')?.addEventListener('click', (e) => {
+      const removeBtn = e.target.closest('[data-remove-ai-img]');
+      if (!removeBtn) return;
+      const idx = Number(removeBtn.getAttribute('data-remove-ai-img'));
+      if (Number.isInteger(idx) && idx >= 0 && idx < pendingAIImages.length) {
+        pendingAIImages.splice(idx, 1);
+        renderAIImagePreviewBar();
+      }
+    });
+    document.getElementById('input-ai-prompt')?.addEventListener('paste', (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files = [];
+      for (const it of items) {
+        if (it.kind === 'file' && String(it.type || '').startsWith('image/')) {
+          const f = it.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (files.length) addPendingAIImageFiles(files);
+    });
+    aiPanel?.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+    });
+    aiPanel?.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.files?.length) {
+        const hasImg = Array.from(e.dataTransfer.files).some(f => String(f.type || '').startsWith('image/'));
+        if (hasImg) {
+          e.preventDefault();
+          addPendingAIImageFiles(e.dataTransfer.files);
+        }
+      }
     });
 
     document.getElementById('form-ai-chat')?.addEventListener('submit', (e) => {

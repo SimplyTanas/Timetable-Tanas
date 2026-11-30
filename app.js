@@ -24,7 +24,7 @@ const DEFAULT_TASKS = [
     category: 'Thể thao',
     priority: 'medium',
     notes: 'Uống 1 ly nước ấm và chạy bộ 20 phút',
-    iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEg_PL8lWSThinrawZuWcdV2ilNosCpbdNIzLGRHBzoE3ZXjTgy0fZp7FdhmXbA-2LIodXekar4d_qiwEJC88eXMy9FO5peZZwDuorLCXdBkMqIjI0kFjzej2uXMhDmDe2YPzjdjMbKM6Rk/s400/taiiku_white_girl.png',
+    sketchyKey: 'runner',
     completed: true,
     createdAt: Date.now() - 100000
   },
@@ -37,7 +37,7 @@ const DEFAULT_TASKS = [
     category: 'Học bài',
     priority: 'high',
     notes: 'Làm bài tập thiết kế tỷ lệ màn hình điện thoại & máy tính',
-    iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgWDyVXzkfaHdxf6NeqW9JslA_vAcV0Gbj8HHlyZHfE2ivuA-Avf53lJMOiCzi6f8ieBrthqBIluXZTHg7yKOLgn7Op_GmHaZSCh8sLDiTdrfQeLO1adBz304VZT8JZP7qRos9Y_2E-MeeO/s400/computer_sagyouin_man.png',
+    sketchyKey: 'code',
     completed: false,
     createdAt: Date.now() - 80000
   },
@@ -50,7 +50,7 @@ const DEFAULT_TASKS = [
     category: 'Công việc',
     priority: 'high',
     notes: 'Thảo luận cùng đồng đội qua Google Meet',
-    iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEicH8KK_hg1llbPHwlkZx9RzBvnAUiPoF7D7rfa8-tX3Z40vhNWpOs2vdbDSuIx7PHB7OCgXbBbfUN_8fqb5-nU34SXi7JD77ehPn-CHXx6WEsg7f6wz91TlXFfse9Slk4DjZJWKFsOzjF5/s400/computer01_smile.png',
+    sketchyKey: 'briefcase',
     completed: false,
     createdAt: Date.now() - 60000
   },
@@ -63,7 +63,7 @@ const DEFAULT_TASKS = [
     category: 'Học bài',
     priority: 'medium',
     notes: 'Ghi chép 10 từ vựng mới vào sổ tay nhỏ',
-    iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEj9pKYM8bAN7s9UwKcoy25wh-Meq6dmvRHRXwrc9F_pKZbyV-qUS6lGrcBkEx1MGfI8fjZte6O0mN2SCNajBWty2NeGdm1KF41ncXDkZjGsNJ5-5OUahQwwjr0Cj1W0oP0ElhbnY-hzSMg/s400/animal_study_usagi.png',
+    sketchyKey: 'headphones',
     completed: false,
     createdAt: Date.now() - 50000
   },
@@ -76,7 +76,7 @@ const DEFAULT_TASKS = [
     category: 'Sáng tạo & Chill',
     priority: 'high',
     notes: 'Tô màu pastel bằng bút chì sáp',
-    iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhtmqRuPPIyDuSB-omEwUO9H_Gq30rlnPFGjYjKbmvkKlOURLIXYUn983MdXhBDLi9O1_4bK6HrFmRt0XCjhnbddVtBIcnAfv-AxuobSfmIj2TEfYeyZWJk88DNSXEPaleHIVtt8cJIpxH_k3h9GVSfRt54crTnwFj63R2j5YS2ESbQHTUPGL39y8IXVw/s400/eto_usagi_daruma.png',
+    sketchyKey: 'palette',
     completed: false,
     createdAt: Date.now() - 40000
   },
@@ -89,7 +89,7 @@ const DEFAULT_TASKS = [
     category: 'Ăn uống & Nghỉ ngơi',
     priority: 'low',
     notes: 'Pha một tách trà hoa cúc ấm áp',
-    iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjfjPQm_tclIdceOn0RImVyQTOH9i4HdNNH5zrzwlCiNakrzCCczse7klkAbTl4zuZ12GhUL3ERtxNLLK9e8SUqTVmMkaUL9f2EP1mRGT6QNAV3ueUtrgsPZ276_2Jgl6kUaOQtgqn8et6g/s400/dokusyo_aki_man.png',
+    sketchyKey: 'book',
     completed: false,
     createdAt: Date.now() - 30000
   }
@@ -126,7 +126,7 @@ const TEMPLATES = {
         category: 'Thể thao',
         priority: 'medium',
         notes: '',
-        iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEg_PL8lWSThinrawZuWcdV2ilNosCpbdNIzLGRHBzoE3ZXjTgy0fZp7FdhmXbA-2LIodXekar4d_qiwEJC88eXMy9FO5peZZwDuorLCXdBkMqIjI0kFjzej2uXMhDmDe2YPzjdjMbKM6Rk/s400/taiiku_white_girl.png',
+        sketchyKey: 'runner',
         completed: false,
         createdAt: Date.now()
       },
@@ -139,7 +139,7 @@ const TEMPLATES = {
         category: 'Học bài',
         priority: 'high',
         notes: '',
-        iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEj9pKYM8bAN7s9UwKcoy25wh-Meq6dmvRHRXwrc9F_pKZbyV-qUS6lGrcBkEx1MGfI8fjZte6O0mN2SCNajBWty2NeGdm1KF41ncXDkZjGsNJ5-5OUahQwwjr0Cj1W0oP0ElhbnY-hzSMg/s400/animal_study_usagi.png',
+        sketchyKey: 'rabbit',
         completed: false,
         createdAt: Date.now()
       },
@@ -152,7 +152,7 @@ const TEMPLATES = {
         category: 'Ăn uống & Nghỉ ngơi',
         priority: 'low',
         notes: '',
-        iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgNYb8_90UwsnC-IkWACgv4Er302m9Fp9_1iKEyXMTEmq5fpftwJTg4gmCwFO4ASkj4LoEAor7vwnD-kJzmkq8dHaI3ktvWrU9d59Blf_F37ehxPvFKddW6cKG257ClpwhAhWC0fvR2rTIa/s400/food_obentou.png',
+        sketchyKey: 'food',
         completed: false,
         createdAt: Date.now()
       },
@@ -165,7 +165,7 @@ const TEMPLATES = {
         category: 'Công việc',
         priority: 'medium',
         notes: '',
-        iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgWDyVXzkfaHdxf6NeqW9JslA_vAcV0Gbj8HHlyZHfE2ivuA-Avf53lJMOiCzi6f8ieBrthqBIluXZTHg7yKOLgn7Op_GmHaZSCh8sLDiTdrfQeLO1adBz304VZT8JZP7qRos9Y_2E-MeeO/s400/computer_sagyouin_man.png',
+        sketchyKey: 'code',
         completed: false,
         createdAt: Date.now()
       },
@@ -178,7 +178,7 @@ const TEMPLATES = {
         category: 'Mục tiêu quan trọng',
         priority: 'low',
         notes: 'Đọc 15 trang sách trước khi ngủ',
-        iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEjfjPQm_tclIdceOn0RImVyQTOH9i4HdNNH5zrzwlCiNakrzCCczse7klkAbTl4zuZ12GhUL3ERtxNLLK9e8SUqTVmMkaUL9f2EP1mRGT6QNAV3ueUtrgsPZ276_2Jgl6kUaOQtgqn8et6g/s400/dokusyo_aki_man.png',
+        sketchyKey: 'book',
         completed: false,
         createdAt: Date.now()
       }
@@ -201,7 +201,7 @@ const TEMPLATES = {
         category: 'Học bài',
         priority: 'high',
         notes: 'Ghi chú các ý quan trọng',
-        iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEj9pKYM8bAN7s9UwKcoy25wh-Meq6dmvRHRXwrc9F_pKZbyV-qUS6lGrcBkEx1MGfI8fjZte6O0mN2SCNajBWty2NeGdm1KF41ncXDkZjGsNJ5-5OUahQwwjr0Cj1W0oP0ElhbnY-hzSMg/s400/animal_study_usagi.png',
+        sketchyKey: 'rabbit',
         completed: false,
         createdAt: Date.now()
       },
@@ -214,7 +214,7 @@ const TEMPLATES = {
         category: 'Sáng tạo & Chill',
         priority: 'low',
         notes: '',
-        iconUrl: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhtmqRuPPIyDuSB-omEwUO9H_Gq30rlnPFGjYjKbmvkKlOURLIXYUn983MdXhBDLi9O1_4bK6HrFmRt0XCjhnbddVtBIcnAfv-AxuobSfmIj2TEfYeyZWJk88DNSXEPaleHIVtt8cJIpxH_k3h9GVSfRt54crTnwFj63R2j5YS2ESbQHTUPGL39y8IXVw/s400/eto_usagi_daruma.png',
+        sketchyKey: 'palette',
         completed: true,
         createdAt: Date.now()
       }
@@ -611,7 +611,7 @@ const DASHBOARD_ICONS = [
   { id: 'weather', name: 'Thời Tiết Nắng Đẹp', cat: 'chill', emoji: '☀️', desc: 'Hít thở khí trời', url: 'https://cdn.jsdelivr.net/gh/selfhst/icons/png/weatherstar-4000-plus.png' }
 ];
 
-let activeIconSource = 'irasutoya';
+let activeIconSource = 'sketchy'; // Default: hand-drawn Sketchy icons ('sketchy' | 'irasutoya' | 'dashboard')
 let activeIconCategory = 'all';
 let iconSearchQuery = '';
 
@@ -917,10 +917,28 @@ function cleanLegacyLabels() {
         dirty = true;
       }
     }
+    // Convert legacy external default bitmaps (blogger / dashboard-icons / selfhst) into cohesive hand-drawn Sketchy SVG keys
+    const isExternalLegacyIcon = typeof task.iconUrl === 'string' && /blogger\.googleusercontent\.com|homarr-labs\/dashboard-icons|selfhst\/icons/i.test(task.iconUrl);
+    if (isExternalLegacyIcon) {
+      if (!task.sketchyKey && !task.stickerRemoved) {
+        task.sketchyKey = suggestSketchyKeyForText(task.title, task.category || '');
+      }
+      task.iconUrl = null;
+      dirty = true;
+    }
+    if (Array.isArray(task.revisions)) {
+      task.revisions.forEach(rev => {
+        if (rev && typeof rev.iconUrl === 'string' && /blogger\.googleusercontent\.com|homarr-labs\/dashboard-icons|selfhst\/icons/i.test(rev.iconUrl)) {
+          if (!rev.sketchyKey) rev.sketchyKey = suggestSketchyKeyForText(rev.title || task.title, rev.category || task.category || '');
+          rev.iconUrl = null;
+          dirty = true;
+        }
+      });
+    }
     if (!state.hideStickers && !task.stickerRemoved && !task.iconUrl && !task.sketchyKey) {
       const def = DEFAULT_TASKS.find(d => d.id === task.id);
-      if (def && def.iconUrl) {
-        task.iconUrl = def.iconUrl;
+      if (def && def.sketchyKey) {
+        task.sketchyKey = def.sketchyKey;
         dirty = true;
       }
     }
@@ -2216,11 +2234,11 @@ function renderTaskCard(taskOrItem, boardArg = null) {
           class="mt-0.5 sm:mt-1 w-5 h-5 sm:w-4 sm:h-4 rounded-md border-2 border-stone-800 text-pink-500 focus:ring-pink-400 cursor-pointer flex-shrink-0"
         >
         ${!state.hideStickers && viewTask.sketchyKey ? `
-          <div class="w-9 h-9 rounded-xl bg-pink-50 dark:bg-stone-800 border-2 border-stone-800 dark:border-stone-500 flex items-center justify-center flex-shrink-0 text-stone-800 dark:text-stone-100 shadow-sm">
+          <div class="task-card-sticker w-9 h-9 rounded-xl bg-pink-50 dark:bg-stone-800 border-2 border-stone-800 dark:border-stone-500 flex items-center justify-center flex-shrink-0 text-stone-800 dark:text-stone-100 shadow-sm">
             ${sketchyHtml(viewTask.sketchyKey, { size: 22, accent: '#fef08a' })}
           </div>
         ` : (!state.hideStickers && viewTask.iconUrl ? `
-          <img src="${viewTask.iconUrl}" alt="sticker" class="task-sticker-img flex-shrink-0 animate-cute-bounce">
+          <img src="${viewTask.iconUrl}" alt="sticker" class="task-card-sticker task-sticker-img flex-shrink-0 animate-cute-bounce">
         ` : '')}
         <div class="flex-1 min-w-0">
           <h4 class="task-title font-bold text-xs sm:text-sm text-stone-800 dark:text-stone-100 leading-snug">
@@ -3886,7 +3904,7 @@ function renderPosterBoards(isDark, weekDates = null) {
             <span>${escapeHtml(displayTitle + shortDate)}</span>
             <span class="inline-flex items-center">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
           </span>
-          <span class="poster-day-count" style="font-size: 0.65rem; font-weight: 800; background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'}; padding: 1px 6px; border-radius: 9999px;">
+          <span class="poster-day-count" style="display: inline-block; line-height: 1.25; font-size: 0.65rem; font-weight: 800; background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'}; padding: 1px 8px 4px 8px; border-radius: 9999px;">
             ${items.length} việc
           </span>
         </div>
@@ -3899,31 +3917,28 @@ function renderPosterBoards(isDark, weekDates = null) {
             </div>
           ` : items.map(it => {
             const task = it.viewTask;
+            const skIconHtml = (!state.hideStickers && task.sketchyKey)
+              ? `<span class="poster-task-sketchy" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px;color:${isDark ? '#f5f5f4' : '#1c1917'};">${sketchyHtml(task.sketchyKey, { size: 13, accent: isDark ? '#52525b' : '#fef08a', animate: false })}</span>`
+              : '';
+            const customImgHtml = (!state.hideStickers && !task.sketchyKey && task.iconUrl && task.iconUrl.startsWith('data:'))
+              ? `<img src="${task.iconUrl}" class="poster-task-sticker" style="width:15px;height:15px;object-fit:contain;flex-shrink:0;margin-top:2px;">`
+              : '';
             return `
             <div class="poster-task-item" style="border-left: 3px solid ${task.priority === 'high' ? '#f43f5e' : (task.priority === 'low' ? '#34d399' : '#fbbf24')};">
-              ${!state.hideStickers && task.sketchyKey ? `
-                <span style="width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; flex-shrink: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'};">
-                  ${sketchyHtml(task.sketchyKey, { size: 15, accent: isDark ? '#52525b' : '#fef08a', animate: false })}
-                </span>
-              ` : (!state.hideStickers && task.iconUrl ? `
-                <img src="${task.iconUrl}" crossOrigin="anonymous" class="poster-task-sticker" style="width: 17px; height: 17px; object-fit: contain; margin-right: 4px; flex-shrink: 0;">
-              ` : '')}
               <span class="poster-task-time">
                 ${task.startTime || '00:00'}-${task.endTime || '00:00'}
               </span>
+              ${skIconHtml}${customImgHtml}
               <div style="flex: 1; min-width: 0;">
-                <div class="poster-task-title" style="font-weight: 800; color: ${isDark ? '#f5f5f4' : '#1c1917'}; line-height: 1.2; ${it.completed ? 'text-decoration: line-through; opacity: 0.6;' : ''}">
+                <div class="poster-task-title" style="font-weight: 800; color: ${isDark ? '#f5f5f4' : '#1c1917'}; line-height: 1.42;">
                   ${escapeHtml(task.title)}
                 </div>
                 ${sanitizeCategoryLabel(task.category) ? `
-                  <div class="poster-task-category" style="font-size: 0.62rem; color: ${isDark ? '#a1a1aa' : '#57534e'};">
+                  <div class="poster-task-category" style="font-size: 0.62rem; line-height: 1.3; color: ${isDark ? '#a1a1aa' : '#57534e'};">
                     ${escapeHtml(sanitizeCategoryLabel(task.category))}
                   </div>
                 ` : ''}
               </div>
-              ${it.completed ? `
-                <span style="font-size: 0.68rem; flex-shrink: 0; color: #16a34a; font-weight: bold;">✓</span>
-              ` : ''}
             </div>
           `; }).join('')}
         </div>
@@ -3942,7 +3957,7 @@ function generatePosterHTML(forCapture = false) {
   const weekRangeLabel = formatWeekRangeVN(weekStartStr);
   const weekItems = state.boards.flatMap(b => getTasksForBoardInWeek(b, weekDates));
   const totalTasks = weekItems.length;
-  const completedTasks = weekItems.filter(it => it.completed).length;
+  const wallpaperBadgeText = `${totalTasks} lịch trình trong tuần`;
 
   if (format === 'mobile') {
     return `
@@ -3951,28 +3966,28 @@ function generatePosterHTML(forCapture = false) {
         <!-- Top Decorative Washi Tape -->
         <div class="washi-tape coral" style="top: -10px;"></div>
 
-        <!-- Top 1/3: Reserved Clock & Notification Area for Lock Screen Wallpaper -->
+        <!-- Top Lock Screen Clock Reservation -->
         <div class="poster-clock-area">
           ${!forCapture ? `
             <div class="lockscreen-clock-mockup">
               <div class="mockup-time">09:41</div>
               <div class="mockup-date">${escapeHtml(formatFullDateVN(state.cursorDate || getLocalDateStr()))}</div>
-              <div class="mockup-hint" style="display:inline-flex;align-items:center;gap:4px;">${sketchyHtml('clock', { size: 12, accent: isDark ? '#52525b' : '#fef08a', animate: false })} Vị trí đồng hồ màn hình khóa (sẽ để trống khi tải ảnh)</div>
+              <div class="mockup-hint" style="display:inline-flex;align-items:center;gap:4px;">${sketchyHtml('clock', { size: 12, accent: isDark ? '#52525b' : '#fef08a', animate: false })} Vị trí đồng hồ màn hình khóa (để trống khi lưu ảnh)</div>
             </div>
           ` : `
             <!-- Empty space reserved for phone lock screen clock -->
           `}
         </div>
 
-        <!-- Bottom 2/3: Full Schedule Area containing all boards -->
+        <!-- Schedule Area -->
         <div class="poster-schedule-area">
-          <div class="text-center pb-2 mb-2 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-            <h2 class="poster-title" style="font-size: 1.05rem; font-weight: 900; margin: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.5px;">
+          <div class="text-center pb-2.5 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
+            <h2 class="poster-title" style="font-size: 1.05rem; font-weight: 900; margin: 0 0 6px 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
               Lịch Tuần ${escapeHtml(weekRangeLabel)}
             </h2>
-            <div class="flex items-center justify-center gap-2 mt-1">
-              <span style="font-size: 0.68rem; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 1.5px 8px; border-radius: 9999px;">
-                Đã hoàn thành ${completedTasks}/${totalTasks} việc
+            <div class="flex items-center justify-center gap-2">
+              <span style="display: inline-block; font-size: 0.68rem; line-height: 1.25; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 2px 10px 5px 10px; border-radius: 9999px;">
+                ${escapeHtml(wallpaperBadgeText)}
               </span>
             </div>
           </div>
@@ -3996,12 +4011,12 @@ function generatePosterHTML(forCapture = false) {
 
       <!-- Poster Header -->
       <div class="text-center pb-2.5 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-        <h2 class="poster-title" style="font-size: 1.2rem; font-weight: 900; margin: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.5px;">
+        <h2 class="poster-title" style="font-size: 1.2rem; font-weight: 900; margin: 0 0 6px 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
           Lịch Tuần ${escapeHtml(weekRangeLabel)}
         </h2>
-        <div class="flex items-center justify-center gap-2 mt-1">
-          <span style="font-size: 0.72rem; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 1.5px 8px; border-radius: 9999px;">
-            Đã hoàn thành ${completedTasks}/${totalTasks} việc
+        <div class="flex items-center justify-center gap-2">
+          <span style="display: inline-block; font-size: 0.72rem; line-height: 1.25; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 2px 10px 5px 10px; border-radius: 9999px;">
+            ${escapeHtml(wallpaperBadgeText)}
           </span>
         </div>
       </div>
@@ -4074,8 +4089,14 @@ async function downloadPosterImage() {
     captureWrapper.innerHTML = generatePosterHTML(true);
     const targetElem = captureWrapper.firstElementChild;
 
-    // Small delay to allow fonts and layout to settle
-    await new Promise(r => setTimeout(r, 200));
+    // Wait for custom fonts and remove any external un-CORS-able images so html2canvas never leaves gaps
+    try {
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    } catch (_) {}
+    captureWrapper.querySelectorAll('img').forEach(img => {
+      if (!img.complete || img.naturalWidth === 0) img.remove();
+    });
+    await new Promise(r => setTimeout(r, 150));
 
     const isDark = posterConfig.theme === 'dark' || posterConfig.bg === '#18181b';
     const canvasBg = isDark ? '#121214' : (posterConfig.bg || '#fffdf7');
@@ -4378,18 +4399,27 @@ function resolveDateForQuery(params = {}) {
   return getDateForBoardInWeek(board, weekDates) || state.cursorDate || todayStr;
 }
 
-function suggestStickerForText(text = '', category = '') {
+function suggestSketchyKeyForText(text = '', category = '') {
   const s = `${text} ${category}`.toLowerCase();
-  const findUrl = (id) => (IRASUTOYA_ICONS.find(i => i.id === id) || {}).url || IRASUTOYA_ICONS[0].url;
-  if (s.includes('mèo') || s.includes('thi')) return findUrl('ira_cat_study');
-  if (s.includes('code') || s.includes('lập trình') || s.includes('thiết kế') || s.includes('đồ họa')) return findUrl('ira_computer_worker');
-  if (s.includes('họp') || s.includes('máy tính') || s.includes('công việc')) return findUrl('ira_laptop_smile');
-  if (s.includes('chạy') || s.includes('thể dục') || s.includes('gym') || s.includes('thể thao')) return findUrl('ira_sport_girl');
-  if (s.includes('cơm') || s.includes('ăn') || s.includes('trưa') || s.includes('tối')) return findUrl('ira_bento');
-  if (s.includes('cà phê') || s.includes('cafe') || s.includes('trà') || s.includes('chill')) return findUrl('ira_coffee');
-  if (s.includes('sách') || s.includes('truyện') || s.includes('đọc')) return findUrl('ira_reading_book');
-  if (s.includes('báo thức') || s.includes('dậy') || s.includes('sáng')) return findUrl('ira_alarm_clock');
-  return findUrl('ira_study_usagi');
+  if (/calis|gym|tạ|thể hình|workout|tập ngực|tập chân|tập lưng|toàn thân/.test(s)) return 'dumbbell';
+  if (/đá banh|bóng đá|soccer|football|futsal/.test(s)) return 'soccer';
+  if (/chạy|thể dục|yoga|bơi|thể thao/.test(s)) return 'runner';
+  if (/nckh|nghiên cứu|thí nghiệm|lab/.test(s)) return 'flask';
+  if (/xử lý ảnh|học máy|code|lập trình|web|python|ai|algorithm|đồ họa|thiết kế|máy tính|laptop/.test(s)) return 'code';
+  if (/họp|đi làm|công việc|dự án|báo cáo/.test(s)) return 'briefcase';
+  if (/vẽ|sketch|mỹ thuật|tranh/.test(s)) return 'palette';
+  if (/nhạc|podcast|piano|chill|nghe/.test(s)) return 'headphones';
+  if (/cà phê|cafe/.test(s)) return 'coffee';
+  if (/cơm|ăn|trưa|tối|trà|nấu/.test(s)) return 'food';
+  if (/game|chơi/.test(s)) return 'gamepad';
+  if (/báo thức|dậy|buổi sáng/.test(s)) return 'sun';
+  if (/mèo/.test(s)) return 'cat';
+  if (/tiếng anh|anh văn|sách|truyện|đọc|ôn bài|ôn thi|học/.test(s)) return 'book';
+  return 'rabbit';
+}
+
+function suggestStickerForText(text = '', category = '') {
+  return suggestSketchyKeyForText(text, category);
 }
 
 function getTasksForWeekItems(anchorDateStr = state.cursorDate || getLocalDateStr()) {
@@ -4727,8 +4757,8 @@ window.ScheduleAPI = {
       category: params.category || 'Việc cá nhân',
       priority: ['high', 'medium', 'low'].includes(params.priority) ? params.priority : 'medium',
       notes: params.notes || '',
-      iconUrl: (state.hideStickers || params.noSticker || params.sketchyKey) ? null : suggestStickerForText(title, params.category || ''),
-      sketchyKey: state.hideStickers ? null : (params.sketchyKey || null),
+      iconUrl: null,
+      sketchyKey: (state.hideStickers || params.noSticker) ? null : (params.sketchyKey || suggestSketchyKeyForText(title, params.category || '')),
       youtubeUrl: params.youtubeUrl || '',
       remindMinutes: Number(params.remindMinutes) || 0,
       subtasks,

@@ -584,6 +584,91 @@
         'M8.6 17.4 Q14.0 17.1 19.4 17.5',
         'M4.5 6.6 L5.2 6.6 M4.5 12.0 L5.2 12.0 M4.5 17.4 L5.2 17.4'
       ]
+    },
+    dumbbell: {
+      anim: 'sketchy-hover-pop',
+      accent: 'M4.4 8.8 Q6.0 8.6 6.2 12.0 Q6.0 15.4 4.4 15.2 Z M17.8 8.8 Q19.4 8.6 19.6 12.0 Q19.4 15.4 17.8 15.2 Z',
+      paths: [
+        'M7.0 12.0 L17.0 12.0',
+        'M4.2 8.4 Q6.4 8.2 6.6 12.0 Q6.4 15.8 4.2 15.6 Q3.4 12.0 4.2 8.4 Z',
+        'M17.6 8.4 Q19.8 8.2 20.0 12.0 Q19.8 15.8 17.6 15.6 Q17.0 12.0 17.6 8.4 Z',
+        'M2.6 10.2 L3.4 13.8 M20.6 10.2 L21.4 13.8'
+      ]
+    },
+    soccer: {
+      anim: 'sketchy-hover-pop',
+      accent: 'M12.0 4.8 Q19.0 5.0 19.2 12.0 Q19.0 19.0 12.0 19.2 Q5.0 19.0 4.8 12.0 Q5.0 5.0 12.0 4.8 Z',
+      paths: [
+        'M12.0 4.2 Q19.6 4.4 19.8 12.0 Q19.6 19.6 12.0 19.8 Q4.4 19.6 4.2 12.0 Q4.4 4.4 12.0 4.2 Z',
+        'M12.0 9.0 L14.8 11.0 L13.7 14.3 L10.3 14.3 L9.2 11.0 Z',
+        'M12.0 4.4 L12.0 9.0 M19.2 9.8 L14.8 11.0 M16.4 18.2 L13.7 14.3 M7.6 18.2 L10.3 14.3 M4.8 9.8 L9.2 11.0'
+      ]
+    },
+    runner: {
+      anim: 'sketchy-hover-wiggle',
+      accent: 'M14.8 5.2 Q16.8 5.2 16.9 7.1 Q16.8 9.0 14.8 9.1 Q12.9 9.0 12.8 7.1 Q12.9 5.2 14.8 5.2 Z',
+      paths: [
+        'M14.8 4.8 Q17.0 4.9 17.1 7.0 Q17.0 9.1 14.8 9.2 Q12.7 9.1 12.6 7.0 Q12.7 4.9 14.8 4.8 Z',
+        'M7.8 11.8 Q10.6 9.8 13.4 10.6 L16.2 13.6 L19.2 13.2',
+        'M13.2 10.7 L10.8 15.2 L6.2 18.6',
+        'M11.6 14.6 L15.4 16.6 L16.2 20.0'
+      ]
+    },
+    code: {
+      anim: 'sketchy-hover-pop',
+      accent: 'M4.4 6.6 Q12.0 6.1 19.6 6.6 L19.4 17.6 Q12.0 18.1 4.6 17.6 Z',
+      paths: [
+        'M8.6 8.4 L4.6 12.0 L8.6 15.6',
+        'M15.4 8.4 L19.4 12.0 L15.4 15.6',
+        'M13.4 6.8 L10.6 17.2'
+      ]
+    },
+    food: {
+      anim: 'sketchy-hover-pop',
+      accent: 'M5.4 12.2 Q12.0 11.8 18.6 12.2 Q18.0 18.2 12.0 18.6 Q6.0 18.2 5.4 12.2 Z',
+      paths: [
+        'M4.6 12.0 Q12.0 11.5 19.4 12.0 Q18.6 18.6 12.0 19.0 Q5.4 18.6 4.6 12.0 Z',
+        'M7.4 12.0 Q8.2 7.8 12.0 7.6 Q15.8 7.8 16.6 12.0',
+        'M14.2 8.2 L18.2 4.6 M16.2 9.4 L19.8 6.4'
+      ]
+    },
+    gamepad: {
+      anim: 'sketchy-hover-wiggle',
+      accent: 'M5.2 9.2 Q12.0 8.6 18.8 9.2 Q20.4 14.4 18.2 16.8 Q15.2 16.8 14.0 14.6 L10.0 14.6 Q8.8 16.8 5.8 16.8 Q3.6 14.4 5.2 9.2 Z',
+      paths: [
+        'M5.0 9.0 Q12.0 8.4 19.0 9.0 Q20.8 14.8 18.4 17.2 Q15.2 17.2 14.0 14.8 L10.0 14.8 Q8.8 17.2 5.6 17.2 Q3.2 14.8 5.0 9.0 Z',
+        'M7.2 11.8 L9.6 11.8 M8.4 10.6 L8.4 13.0',
+        'M15.4 11.2 L15.8 11.2 M16.8 12.8 L17.2 12.8'
+      ]
+    },
+    cat: {
+      anim: 'sketchy-float-bob',
+      accent: 'M6.4 9.6 Q12.0 8.9 17.6 9.6 Q18.2 16.2 12.0 17.2 Q5.8 16.2 6.4 9.6 Z',
+      paths: [
+        'M6.4 10.6 L6.8 4.8 L10.2 8.2 Q12.0 7.9 13.8 8.2 L17.2 4.8 L17.6 10.6 Q18.2 16.8 12.0 17.6 Q5.8 16.8 6.4 10.6 Z',
+        'M9.6 12.4 L9.7 13.1 M14.4 12.4 L14.5 13.1',
+        'M11.1 14.4 Q12.0 15.3 12.9 14.4',
+        'M4.0 12.4 L6.4 12.8 M4.0 14.4 L6.4 14.0 M20.0 12.4 L17.6 12.8 M20.0 14.4 L17.6 14.0'
+      ]
+    },
+    flask: {
+      anim: 'sketchy-hover-pop',
+      accent: 'M7.4 14.2 L16.6 14.2 L18.2 18.6 Q12.0 19.2 5.8 18.6 Z',
+      paths: [
+        'M9.0 4.4 L15.0 4.4',
+        'M10.2 4.5 L10.2 9.4 L5.4 17.8 Q5.0 19.2 6.8 19.2 L17.2 19.2 Q19.0 19.2 18.6 17.8 L13.8 9.4 L13.8 4.5',
+        'M7.4 14.4 Q12.0 13.8 16.6 14.4',
+        'M10.8 16.8 L11.2 16.8 M13.4 15.8 L13.8 15.8'
+      ]
+    },
+    image: {
+      anim: 'sketchy-hover-pop',
+      accent: 'M4.6 5.8 Q12.0 5.4 19.4 5.8 L19.2 18.4 Q12.0 18.8 4.8 18.4 Z',
+      paths: [
+        'M4.2 5.6 Q12.0 5.1 19.8 5.6 Q20.3 12.0 19.8 18.6 Q12.0 19.1 4.2 18.6 Q3.7 12.0 4.2 5.6 Z',
+        'M8.6 9.4 Q9.8 9.5 9.9 10.6 Q9.8 11.7 8.6 11.8 Q7.4 11.7 7.3 10.6 Q7.4 9.5 8.6 9.4 Z',
+        'M5.0 16.8 L10.4 12.2 L13.8 15.0 L16.0 13.2 L19.4 16.8'
+      ]
     }
   };
 
@@ -840,7 +925,16 @@
     'fast-forward': { name: 'Tua Nhanh', cat: 'chill', desc: 'Tua nhanh 10 giây' },
     disc: { name: 'Đĩa Than', cat: 'chill', desc: 'Đĩa xoay nghe nhạc' },
     cassette: { name: 'Băng Cát-Xét', cat: 'chill', desc: 'Máy phát nhạc retro' },
-    list: { name: 'Danh Sách Phát', cat: 'work', desc: 'Danh sách bài nhạc' }
+    list: { name: 'Danh Sách Phát', cat: 'work', desc: 'Danh sách bài nhạc' },
+    dumbbell: { name: 'Tạ Tập Gym / Calis', cat: 'fitness', desc: 'Tập gym, Calis, rèn luyện' },
+    soccer: { name: 'Bóng Đá / Đá Banh', cat: 'fitness', desc: 'Thể thao sân cỏ' },
+    runner: { name: 'Chạy Bộ & Thể Dục', cat: 'fitness', desc: 'Vận động, thể thao' },
+    code: { name: 'Code & Học Máy', cat: 'study', desc: 'Lập trình, AI, đồ án' },
+    food: { name: 'Bữa Ăn & Cơm Trưa', cat: 'chill', desc: 'Ăn uống, nghỉ ngơi' },
+    gamepad: { name: 'Chơi Game Thư Giãn', cat: 'chill', desc: 'Giải trí sau giờ học' },
+    cat: { name: 'Mèo Chăm Chỉ', cat: 'animal', desc: 'Mèo dễ thương ôn bài' },
+    flask: { name: 'Nghiên Cứu NCKH', cat: 'study', desc: 'Thực hành, thí nghiệm' },
+    image: { name: 'Hình Ảnh Đính Kèm', cat: 'chill', desc: 'Ảnh chụp, hình nền' }
   };
 
   // Export catalog for "Sketchy Vẽ Tay" tab in Icon Picker modal
