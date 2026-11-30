@@ -778,13 +778,18 @@ body {
 }
 
 .poster-day-count {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   font-size: 0.65rem;
   font-weight: 800;
   line-height: 1.2;
   padding: 2px 8px;
   border-radius: 9999px;
   white-space: nowrap;
+}
+
+.poster-day-count-text {
+  display: block;
 }
 
 .poster-task-time {
@@ -845,8 +850,16 @@ body {
 }
 
 .poster-canvas.for-capture .poster-day-count {
+  align-items: flex-start;
+  height: 18px;
   line-height: 1;
-  padding: 0px 8px 8px 8px;
+  padding: 0 8px;
+  margin-bottom: 1px;
+}
+
+.poster-canvas.for-capture .poster-day-count-text {
+  margin-top: -4px;
+  line-height: 1;
 }
 
 .poster-footer {

@@ -3915,7 +3915,7 @@ function renderPosterBoards(isDark, weekDates = null) {
             <span class="poster-day-icon inline-flex items-center">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
           </span>
           <span class="poster-day-count" style="background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'};">
-            ${items.length} việc
+            <span class="poster-day-count-text">${items.length} việc</span>
           </span>
         </div>
 
