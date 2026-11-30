@@ -3244,10 +3244,33 @@ function setupEventListeners() {
     });
   });
 
-  // Download Poster Button
+  // Download Poster Button & Mobile Export Result Controls
   const btnDownloadPoster = document.getElementById('btn-download-poster');
   if (btnDownloadPoster) {
     btnDownloadPoster.addEventListener('click', downloadPosterImage);
+  }
+  const btnSharePoster = document.getElementById('btn-share-poster');
+  if (btnSharePoster) {
+    btnSharePoster.addEventListener('click', async () => {
+      if (!lastExportedPoster?.blob) return;
+      try {
+        const file = new File([lastExportedPoster.blob], lastExportedPoster.filename, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'Thời Gian Biểu Tanas' });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      const linkEl = document.getElementById('link-save-poster');
+      if (linkEl && linkEl.href) linkEl.click();
+    });
+  }
+  const btnCloseExportResult = document.getElementById('btn-close-export-result');
+  if (btnCloseExportResult) {
+    btnCloseExportResult.addEventListener('click', () => {
+      document.getElementById('poster-export-result')?.classList.add('hidden');
+    });
   }
 
   // Task Modal Subtask Adder
@@ -3954,10 +3977,35 @@ function renderPosterBoards(isDark, weekDates = null) {
   }).join('');
 }
 
+const posterDotPatternCache = {};
+let lastExportedPoster = null;
+
+function getPosterDotPatternUrl(isDark) {
+  const key = isDark ? 'dark' : 'light';
+  if (posterDotPatternCache[key]) return posterDotPatternCache[key];
+  try {
+    const c = document.createElement('canvas');
+    c.width = 20;
+    c.height = 20;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = isDark ? 'rgba(63, 63, 70, 0.65)' : 'rgba(203, 213, 225, 0.6)';
+      ctx.beginPath();
+      ctx.arc(3, 3, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      posterDotPatternCache[key] = c.toDataURL('image/png');
+      return posterDotPatternCache[key];
+    }
+  } catch (_) {}
+  return '';
+}
+
 function generatePosterHTML(forCapture = false) {
   const format = posterConfig.format || 'mobile';
   const bg = posterConfig.bg || '#fffdf7';
   const isDark = posterConfig.theme === 'dark' || bg === '#18181b';
+  const dotBg = getPosterDotPatternUrl(isDark);
+  const dotStyle = dotBg ? ` background-image: url('${dotBg}');` : '';
 
   const weekStartStr = getWeekStartStr(state.cursorDate);
   const weekDates = getWeekDates(weekStartStr);
@@ -3967,7 +4015,7 @@ function generatePosterHTML(forCapture = false) {
 
   if (format === 'mobile') {
     return `
-      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
+      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}${dotStyle}">
         
         <!-- Top Decorative Washi Tape -->
         <div class="washi-tape coral" style="top: -6px;"></div>
@@ -4012,7 +4060,7 @@ function generatePosterHTML(forCapture = false) {
 
   // Desktop or Poster format
   return `
-    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
+    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}${dotStyle}">
       
       <!-- Top Decorative Washi Tape -->
       <div class="washi-tape coral" style="top: -6px;"></div>
@@ -4027,6 +4075,7 @@ function generatePosterHTML(forCapture = false) {
 }
 
 function updatePosterPreview() {
+  document.getElementById('poster-export-result')?.classList.add('hidden');
   const previewContainer = document.getElementById('poster-preview-container');
   if (!previewContainer) return;
 
@@ -4066,65 +4115,440 @@ function updatePosterPreview() {
   });
 }
 
+function preparePosterCaptureDOM(root) {
+  root.querySelectorAll('img').forEach(img => {
+    if (!img.complete || img.naturalWidth === 0) img.remove();
+  });
+  root.querySelectorAll('svg').forEach(svg => {
+    const color = getComputedStyle(svg).color || '#1c1917';
+    if (!svg.getAttribute('xmlns')) svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svg.querySelectorAll('path, circle, rect, line, polyline, polygon').forEach(node => {
+      if (node.getAttribute('stroke') === 'currentColor' || (!node.getAttribute('stroke') && svg.getAttribute('stroke') === 'currentColor')) {
+        node.setAttribute('stroke', color);
+      }
+      const fillVal = node.getAttribute('fill') || '';
+      if (fillVal.includes('var(')) {
+        node.setAttribute('fill', fillVal.includes('#52525b') ? '#52525b' : '#fef08a');
+      }
+    });
+    if (svg.getAttribute('stroke') === 'currentColor') svg.setAttribute('stroke', color);
+  });
+}
+
+function canvasToPngBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+      return reject(new Error('Empty canvas'));
+    }
+    const decodeDataUrl = () => {
+      try {
+        const dataURL = canvas.toDataURL('image/png');
+        if (!dataURL || dataURL === 'data:,' || !dataURL.startsWith('data:image/png')) {
+          return reject(new Error('Invalid canvas PNG output'));
+        }
+        const parts = dataURL.split(',');
+        const bin = atob(parts[1]);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        resolve(new Blob([arr], { type: 'image/png' }));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    if (typeof canvas.toBlob === 'function') {
+      try {
+        canvas.toBlob(blob => {
+          if (blob && blob.size > 0) resolve(blob);
+          else decodeDataUrl();
+        }, 'image/png');
+      } catch (_) {
+        decodeDataUrl();
+      }
+    } else {
+      decodeDataUrl();
+    }
+  });
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function drawInlineSvgIntoCanvas(ctx, svgEl, baseRect, fallbackColor) {
+  if (!svgEl) return;
+  const r = svgEl.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const sx = r.left - baseRect.left;
+  const sy = r.top - baseRect.top;
+  const scaleFactor = r.width / 24;
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.scale(scaleFactor, scaleFactor);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const strokeColor = getComputedStyle(svgEl).color || fallbackColor;
+  svgEl.querySelectorAll('path, circle, line, rect').forEach(p => {
+    try {
+      const tag = p.tagName.toLowerCase();
+      let path2d = null;
+      if (tag === 'path') {
+        const d = p.getAttribute('d');
+        if (!d || typeof Path2D === 'undefined') return;
+        path2d = new Path2D(d);
+      } else {
+        path2d = new Path2D();
+        if (tag === 'circle') {
+          path2d.arc(parseFloat(p.getAttribute('cx') || '0'), parseFloat(p.getAttribute('cy') || '0'), parseFloat(p.getAttribute('r') || '0'), 0, Math.PI * 2);
+        } else if (tag === 'line') {
+          path2d.moveTo(parseFloat(p.getAttribute('x1') || '0'), parseFloat(p.getAttribute('y1') || '0'));
+          path2d.lineTo(parseFloat(p.getAttribute('x2') || '0'), parseFloat(p.getAttribute('y2') || '0'));
+        } else if (tag === 'rect') {
+          path2d.rect(parseFloat(p.getAttribute('x') || '0'), parseFloat(p.getAttribute('y') || '0'), parseFloat(p.getAttribute('width') || '0'), parseFloat(p.getAttribute('height') || '0'));
+        }
+      }
+      const fillAttr = p.getAttribute('fill');
+      const fillOp = parseFloat(p.getAttribute('fill-opacity') || '1');
+      if (fillAttr && fillAttr !== 'none') {
+        ctx.save();
+        ctx.globalAlpha = isNaN(fillOp) ? 1 : fillOp;
+        ctx.fillStyle = fillAttr.includes('var(') ? '#fef08a' : fillAttr;
+        ctx.fill(path2d);
+        ctx.restore();
+      }
+      const strokeAttr = p.getAttribute('stroke');
+      if (strokeAttr !== 'none') {
+        const strokeOp = parseFloat(p.getAttribute('opacity') || '1');
+        const sw = parseFloat(p.getAttribute('stroke-width') || '1.8');
+        ctx.save();
+        ctx.globalAlpha = isNaN(strokeOp) ? 1 : strokeOp;
+        ctx.strokeStyle = (!strokeAttr || strokeAttr === 'currentColor') ? strokeColor : strokeAttr;
+        ctx.lineWidth = sw;
+        ctx.stroke(path2d);
+        ctx.restore();
+      }
+    } catch (_) {}
+  });
+  ctx.restore();
+}
+
+function drawWrappedText(ctx, text, x, y, maxW, lineH) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  let line = '';
+  let cy = y;
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > maxW && line) {
+      ctx.fillText(line, x, cy);
+      line = word;
+      cy += lineH;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line, x, cy);
+}
+
+/**
+ * Pure Canvas 2D fallback renderer when html2canvas fails under mobile Safari constraints.
+ */
+function renderPosterNativeCanvas(targetElem, canvasBg, isDark, scale = 1.5) {
+  const w = Math.max(320, targetElem.offsetWidth || 720);
+  const h = Math.max(320, targetElem.offsetHeight || 1500);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D unavailable');
+
+  const rootRect = targetElem.getBoundingClientRect();
+  ctx.scale(scale, scale);
+
+  // Outer card background, dot grid & border
+  ctx.fillStyle = canvasBg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = isDark ? 'rgba(63, 63, 70, 0.65)' : 'rgba(203, 213, 225, 0.6)';
+  for (let gx = 3; gx < w; gx += 20) {
+    for (let gy = 3; gy < h; gy += 20) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.strokeStyle = isDark ? '#e4e4e7' : '#292524';
+  ctx.lineWidth = 3.5;
+  drawRoundedRectPath(ctx, 1.75, 1.75, w - 3.5, h - 3.5, 22);
+  ctx.stroke();
+
+  // Top coral tape
+  const topTape = targetElem.querySelector('.washi-tape');
+  if (topTape) {
+    const tr = topTape.getBoundingClientRect();
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
+    ctx.fillRect(tr.left - rootRect.left, Math.max(0, tr.top - rootRect.top), tr.width, tr.height);
+  }
+
+  const fontStack = getComputedStyle(targetElem).fontFamily || "'Mali', sans-serif";
+  const textPrimary = isDark ? '#f5f5f4' : '#1c1917';
+  const textMuted = isDark ? '#a1a1aa' : '#57534e';
+
+  targetElem.querySelectorAll('.poster-day-card').forEach(card => {
+    const cr = card.getBoundingClientRect();
+    const cx = cr.left - rootRect.left;
+    const cy = cr.top - rootRect.top;
+
+    ctx.fillStyle = isDark ? '#1e1e24' : '#ffffff';
+    drawRoundedRectPath(ctx, cx, cy, cr.width, cr.height, 14);
+    ctx.fill();
+    ctx.strokeStyle = isDark ? '#3f3f46' : '#292524';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const miniTape = card.querySelector('.poster-mini-tape');
+    if (miniTape) {
+      const mtR = miniTape.getBoundingClientRect();
+      ctx.fillStyle = getComputedStyle(miniTape).backgroundColor || '#f472b6';
+      drawRoundedRectPath(ctx, mtR.left - rootRect.left, mtR.top - rootRect.top, mtR.width, mtR.height, 2);
+      ctx.fill();
+    }
+
+    const headerEl = card.querySelector('.poster-day-header');
+    if (headerEl) {
+      const hr = headerEl.getBoundingClientRect();
+      ctx.save();
+      ctx.strokeStyle = isDark ? '#3f3f46' : '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(hr.left - rootRect.left, hr.bottom - rootRect.top);
+      ctx.lineTo(hr.right - rootRect.left, hr.bottom - rootRect.top);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const dotEl = card.querySelector('.poster-day-title span');
+    if (dotEl) {
+      const dr = dotEl.getBoundingClientRect();
+      ctx.fillStyle = getComputedStyle(dotEl).backgroundColor || '#f472b6';
+      ctx.beginPath();
+      ctx.arc(dr.left - rootRect.left + dr.width / 2, dr.top - rootRect.top + dr.height / 2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const titleEl = card.querySelector('.poster-day-title-text');
+    if (titleEl) {
+      const tr = titleEl.getBoundingClientRect();
+      ctx.fillStyle = textPrimary;
+      ctx.font = `800 12.5px ${fontStack}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(titleEl.textContent.trim(), tr.left - rootRect.left, tr.top - rootRect.top + 6);
+    }
+
+    drawInlineSvgIntoCanvas(ctx, card.querySelector('.poster-day-icon svg'), rootRect, textPrimary);
+
+    const countEl = card.querySelector('.poster-day-count');
+    if (countEl) {
+      const cntR = countEl.getBoundingClientRect();
+      const bx = cntR.left - rootRect.left;
+      const by = cntR.top - rootRect.top;
+      ctx.fillStyle = isDark ? '#27272a' : '#f5f5f4';
+      drawRoundedRectPath(ctx, bx, by, cntR.width, cntR.height, cntR.height / 2);
+      ctx.fill();
+      ctx.strokeStyle = isDark ? '#52525b' : '#d6d3d1';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = isDark ? '#e4e4e7' : '#292524';
+      ctx.font = `800 10.4px ${fontStack}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillText(countEl.textContent.trim(), bx + cntR.width / 2, by + cntR.height / 2 + 0.5);
+      ctx.textAlign = 'left';
+    }
+
+    const emptyEl = card.querySelector('.poster-empty-text');
+    if (emptyEl) {
+      drawInlineSvgIntoCanvas(ctx, emptyEl.querySelector('svg'), rootRect, textMuted);
+      const span = emptyEl.querySelector('span');
+      if (span) {
+        const sr = span.getBoundingClientRect();
+        ctx.fillStyle = isDark ? '#71717a' : '#a8a29e';
+        ctx.font = `600 10.8px ${fontStack}`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(span.textContent.trim(), sr.left - rootRect.left, sr.top - rootRect.top + sr.height / 2);
+      }
+    }
+
+    card.querySelectorAll('.poster-task-item').forEach(item => {
+      const ir = item.getBoundingClientRect();
+      const ix = ir.left - rootRect.left;
+      const iy = ir.top - rootRect.top;
+      ctx.fillStyle = isDark ? '#141416' : '#fafaf9';
+      drawRoundedRectPath(ctx, ix, iy, ir.width, ir.height, 9);
+      ctx.fill();
+      ctx.strokeStyle = isDark ? '#27272a' : '#e7e5e4';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const accentColor = item.style.borderLeftColor || '#fbbf24';
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(ix, iy + 3, 3, Math.max(6, ir.height - 6));
+
+      const timeEl = item.querySelector('.poster-task-time');
+      if (timeEl) {
+        const tmR = timeEl.getBoundingClientRect();
+        const tx = tmR.left - rootRect.left;
+        const ty = tmR.top - rootRect.top;
+        ctx.fillStyle = isDark ? '#854d0e' : '#fef08a';
+        drawRoundedRectPath(ctx, tx, ty, tmR.width, tmR.height, 5);
+        ctx.fill();
+        ctx.strokeStyle = isDark ? '#ca8a04' : '#eab308';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = isDark ? '#fef08a' : '#292524';
+        ctx.font = `800 10px ${fontStack}`;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.fillText(timeEl.textContent.trim(), tx + tmR.width / 2, ty + tmR.height / 2 + 0.5);
+        ctx.textAlign = 'left';
+      }
+
+      drawInlineSvgIntoCanvas(ctx, item.querySelector('.poster-task-sketchy svg'), rootRect, textPrimary);
+
+      const tTitleEl = item.querySelector('.poster-task-title');
+      if (tTitleEl) {
+        const ttR = tTitleEl.getBoundingClientRect();
+        ctx.fillStyle = textPrimary;
+        ctx.font = `800 11.2px ${fontStack}`;
+        ctx.textBaseline = 'top';
+        drawWrappedText(ctx, tTitleEl.textContent.trim(), ttR.left - rootRect.left, ttR.top - rootRect.top + 1, ttR.width, 14.5);
+      }
+
+      const catEl = item.querySelector('.poster-task-category');
+      if (catEl) {
+        const ctR = catEl.getBoundingClientRect();
+        ctx.fillStyle = textMuted;
+        ctx.font = `500 9.9px ${fontStack}`;
+        ctx.textBaseline = 'top';
+        ctx.fillText(catEl.textContent.trim(), ctR.left - rootRect.left, ctR.top - rootRect.top + 1);
+      }
+    });
+  });
+
+  return canvas;
+}
+
 async function downloadPosterImage() {
   const btn = document.getElementById('btn-download-poster');
   const btnText = document.getElementById('btn-download-poster-text');
   const captureWrapper = document.getElementById('poster-capture-wrapper');
 
-  if (typeof html2canvas === 'undefined') {
-    alert('Thư viện vẽ ảnh đang được tải, vui lòng thử lại sau vài giây!');
-    return;
-  }
-
-  // Update button state to loading
   if (btn) btn.disabled = true;
   if (btnText) btnText.textContent = 'Đang xử lý ảnh chất lượng cao...';
 
   try {
-    // Render full unscaled poster in capture wrapper
     captureWrapper.innerHTML = generatePosterHTML(true);
     const targetElem = captureWrapper.firstElementChild;
+    if (!targetElem) throw new Error('Poster target missing');
 
-    // Wait for custom fonts and remove any external un-CORS-able images so html2canvas never leaves gaps
     try {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
     } catch (_) {}
-    captureWrapper.querySelectorAll('img').forEach(img => {
-      if (!img.complete || img.naturalWidth === 0) img.remove();
-    });
-    await new Promise(r => setTimeout(r, 150));
+    preparePosterCaptureDOM(captureWrapper);
+    await new Promise(r => setTimeout(r, 120));
 
     const isDark = posterConfig.theme === 'dark' || posterConfig.bg === '#18181b';
     const canvasBg = isDark ? '#121214' : (posterConfig.bg || '#fffdf7');
+    const isTouchOrMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '')
+      || Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+      || isMobileViewport();
+    const w = targetElem.offsetWidth;
+    const h = targetElem.offsetHeight;
 
-    // Run html2canvas with retina 2x scale
-    const canvas = await html2canvas(targetElem, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: canvasBg,
-      width: targetElem.offsetWidth,
-      height: targetElem.offsetHeight,
-      logging: false
-    });
+    let exportedBlob = null;
+    if (typeof html2canvas !== 'undefined') {
+      const scales = isTouchOrMobile ? [1.5, 1] : [2, 1];
+      for (const attemptScale of scales) {
+        try {
+          const canvas = await html2canvas(targetElem, {
+            scale: attemptScale,
+            useCORS: true,
+            allowTaint: false,
+            scrollX: 0,
+            scrollY: 0,
+            x: 0,
+            y: 0,
+            windowWidth: w,
+            windowHeight: h,
+            imageTimeout: 8000,
+            backgroundColor: canvasBg,
+            width: w,
+            height: h,
+            logging: false,
+            onclone: (clonedDoc) => {
+              const cw = clonedDoc.getElementById('poster-capture-wrapper');
+              if (cw) {
+                cw.style.position = 'static';
+                cw.style.left = '0px';
+                cw.style.top = '0px';
+                cw.style.margin = '0px';
+              }
+            }
+          });
+          exportedBlob = await canvasToPngBlob(canvas);
+          if (exportedBlob) break;
+        } catch (errAttempt) {
+          console.warn('html2canvas attempt failed at scale', attemptScale, errAttempt);
+        }
+      }
+    }
 
-    // Generate download link
-    const dataURL = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    const formatName = posterConfig.format === 'mobile' ? 'dien-thoai-9-16' : (posterConfig.format === 'desktop' ? 'may-tinh-16-9' : 'so-tay-tuan');
+    if (!exportedBlob) {
+      const nativeCanvas = renderPosterNativeCanvas(targetElem, canvasBg, isDark, isTouchOrMobile ? 1.5 : 2);
+      exportedBlob = await canvasToPngBlob(nativeCanvas);
+    }
+
+    const formatName = posterConfig.format === 'mobile' ? 'dien-thoai-9-19' : (posterConfig.format === 'desktop' ? 'may-tinh-16-9' : 'so-tay-tuan');
     const dateStr = getWeekStartStr(state.cursorDate);
-    a.href = dataURL;
-    a.download = `thoi-gian-bieu-${formatName}-${dateStr}.png`;
+    const filename = `thoi-gian-bieu-${formatName}-${dateStr}.png`;
+
+    if (lastExportedPoster?.url && lastExportedPoster.url.startsWith('blob:')) {
+      try { URL.revokeObjectURL(lastExportedPoster.url); } catch (_) {}
+    }
+    const blobUrl = URL.createObjectURL(exportedBlob);
+    lastExportedPoster = { blob: exportedBlob, url: blobUrl, filename };
+
+    const resultBox = document.getElementById('poster-export-result');
+    const resultImg = document.getElementById('poster-exported-img');
+    const linkSave = document.getElementById('link-save-poster');
+    if (resultImg) resultImg.src = blobUrl;
+    if (linkSave) {
+      linkSave.href = blobUrl;
+      linkSave.download = filename;
+    }
+    if (resultBox && isTouchOrMobile) {
+      resultBox.classList.remove('hidden');
+      resultBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
     a.remove();
 
-    // Clean up wrapper
     captureWrapper.innerHTML = '';
-
-    showToast('Đã tải ảnh thành công!');
+    showToast(isTouchOrMobile ? 'Đã tạo ảnh! Nhấn giữ ảnh hoặc bấm Chia sẻ để Lưu vào Ảnh.' : 'Đã tải ảnh thành công!');
   } catch (error) {
     console.error('Lỗi khi xuất ảnh:', error);
-    alert('Không thể tạo ảnh. Vui lòng thử lại!');
+    showToast('Không thể tạo ảnh trên trình duyệt này, hãy thử lại!', 4000);
   } finally {
     if (btn) btn.disabled = false;
     if (btnText) btnText.textContent = 'Tải Ảnh PNG Về Máy (Nét Cao)';

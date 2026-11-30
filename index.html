@@ -30,7 +30,7 @@
   </script>
   <!-- html2canvas for 1-image export -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=20261130-21">
+  <link rel="stylesheet" href="style.css?v=20261130-22">
 </head>
 <body class="transition-colors duration-200">
 
@@ -791,6 +791,27 @@
               <!-- Dynamically populated poster -->
             </div>
           </div>
+
+          <!-- Mobile / Safari Direct Save & Share Image Result -->
+          <div id="poster-export-result" class="hidden mt-3 border-2 border-stone-800 dark:border-stone-300 rounded-2xl p-3 bg-emerald-50/80 dark:bg-zinc-800/90 space-y-2.5 text-center">
+            <div class="flex items-center justify-between gap-2 text-xs font-black text-emerald-800 dark:text-emerald-300">
+              <span class="inline-flex items-center gap-1.5">
+                <span data-sketchy="image" data-size="15"></span>
+                <span>Ảnh đã tạo xong! Nhấn giữ ảnh để Lưu vào Ảnh (iPhone)</span>
+              </span>
+              <button type="button" id="btn-close-export-result" class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-white/80 dark:bg-zinc-700 border border-stone-400 dark:border-zinc-500 text-stone-700 dark:text-stone-200">Ẩn</button>
+            </div>
+            <img id="poster-exported-img" alt="Thời gian biểu đã xuất" class="max-h-[260px] w-auto mx-auto rounded-xl border-2 border-stone-800 dark:border-zinc-400 shadow-sm select-auto">
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button type="button" id="btn-share-poster" class="btn-cute bg-sky-300 hover:bg-sky-400 text-stone-900 px-3.5 py-1.5 text-xs font-black">
+                <span data-sketchy="download" data-size="14"></span>
+                <span>Chia sẻ / Lưu vào Ảnh</span>
+              </button>
+              <a id="link-save-poster" download="thoi-gian-bieu.png" class="btn-cute bg-amber-200 hover:bg-amber-300 text-stone-900 px-3.5 py-1.5 text-xs font-black no-underline">
+                <span>Tải File PNG</span>
+              </a>
+            </div>
+          </div>
         </div>
 
       </div>
@@ -811,7 +832,7 @@
   </div>
 
   <!-- Offscreen Capture Container (Captured by html2canvas at high resolution) -->
-  <div id="poster-capture-wrapper" style="position: absolute; left: -9999px; top: 0; pointer-events: none;">
+  <div id="poster-capture-wrapper" aria-hidden="true" style="position: fixed; left: -9999px; top: 0; pointer-events: none; z-index: -1;">
     <!-- Rendered for capture -->
   </div>
 
@@ -1453,7 +1474,7 @@
   <!-- Sketchy Hand-Drawn SVG Icons & Animated Illustrations Engine -->
   <script src="sketchy.js?v=20261130-14"></script>
   <!-- Main Application Script -->
-  <script src="app.js?v=20261130-21"></script>
+  <script src="app.js?v=20261130-22"></script>
   <!-- Authentication & Backend Sync Client -->
   <script src="auth.js?v=20261130-8"></script>
   <!-- Studio Features Script (AI Assistant, Music & YouTube Player, Pomodoro & Live Tracker) -->
