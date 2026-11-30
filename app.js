@@ -4015,7 +4015,7 @@ function generatePosterHTML(forCapture = false) {
 
   if (format === 'mobile') {
     return `
-      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}${dotStyle}">
+      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214;' : `background-color: ${bg};`}${dotStyle}">
         
         <!-- Top Decorative Washi Tape -->
         <div class="washi-tape coral" style="top: -6px;"></div>
@@ -4060,7 +4060,7 @@ function generatePosterHTML(forCapture = false) {
 
   // Desktop or Poster format
   return `
-    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}${dotStyle}">
+    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214;' : `background-color: ${bg};`}${dotStyle}">
       
       <!-- Top Decorative Washi Tape -->
       <div class="washi-tape coral" style="top: -6px;"></div>
@@ -4270,7 +4270,7 @@ function renderPosterNativeCanvas(targetElem, canvasBg, isDark, scale = 1.5) {
   const rootRect = targetElem.getBoundingClientRect();
   ctx.scale(scale, scale);
 
-  // Outer card background, dot grid & border
+  // Outer background & dot grid (full-bleed edge-to-edge wallpaper without outer border)
   ctx.fillStyle = canvasBg;
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = isDark ? 'rgba(63, 63, 70, 0.65)' : 'rgba(203, 213, 225, 0.6)';
@@ -4281,10 +4281,6 @@ function renderPosterNativeCanvas(targetElem, canvasBg, isDark, scale = 1.5) {
       ctx.fill();
     }
   }
-  ctx.strokeStyle = isDark ? '#e4e4e7' : '#292524';
-  ctx.lineWidth = 3.5;
-  drawRoundedRectPath(ctx, 1.75, 1.75, w - 3.5, h - 3.5, 22);
-  ctx.stroke();
 
   // Top coral tape
   const topTape = targetElem.querySelector('.washi-tape');
