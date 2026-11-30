@@ -1589,6 +1589,7 @@
           category: { type: 'string', description: 'Danh mục mới.' },
           priority: { type: 'string', enum: ['high', 'medium', 'low'], description: 'Mức ưu tiên mới.' },
           youtubeUrl: { type: 'string', description: 'Link YouTube mới (hoặc "" để bỏ).' },
+          removeSticker: { type: 'boolean', description: 'True để xóa hình sticker/icon khỏi công việc này.' },
           completed: { type: 'boolean', description: 'True để đánh dấu xong, false để bỏ đánh dấu xong.' },
           repeatWeekly: { type: 'boolean', description: 'Bật/tắt lặp lại hàng tuần.' },
           subtasks: { type: 'array', items: { type: 'string' }, description: 'Danh sách đầu việc con mới (nếu muốn thay thế).' }
@@ -1622,6 +1623,21 @@
           completed: { type: 'boolean', description: 'True để đánh dấu xong (mặc định), false để bỏ xong.' }
         },
         required: ['query']
+      }
+    },
+    {
+      name: 'manage_stickers',
+      description: 'Bật, tắt hoặc xóa hình sticker/icon hiển thị trên các thẻ công việc (hình thỏ, hoạt hình, icon minh họa cạnh tên việc). Dùng NGAY tool này khi người dùng nói "tắt sticker đi", "ẩn sticker", "bỏ hết sticker", "bật lại sticker", hoặc xóa sticker khỏi 1 việc cụ thể.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['disable_all', 'enable_all', 'remove_from_task'], description: '"disable_all" để tắt/ẩn toàn bộ sticker trên tất cả các thẻ việc (kể cả việc mới thêm); "enable_all" để bật lại hiển thị sticker; "remove_from_task" để chỉ xóa sticker của 1 công việc.' },
+          taskId: { type: 'string', description: 'ID công việc cần bỏ sticker (chỉ dùng khi action="remove_from_task").' },
+          query: { type: 'string', description: 'Tên công việc cần bỏ sticker (dùng khi action="remove_from_task" nếu chưa có taskId).' },
+          board: { type: 'string', description: 'Bảng/thứ của công việc (tùy chọn).' },
+          date: { type: 'string', description: 'Ngày YYYY-MM-DD (tùy chọn).' }
+        },
+        required: ['action']
       }
     },
     {
@@ -1724,6 +1740,7 @@
   }
 
   function formatTaskForAIContext(it) {
+    const stickersHidden = Boolean(window.ScheduleAPI?.getStickersHidden?.());
     return {
       id: it.task.id,
       date: it.dateStr,
@@ -1733,6 +1750,7 @@
       endTime: it.viewTask.endTime,
       completed: Boolean(it.completed),
       repeatWeekly: !it.task.date,
+      hasSticker: Boolean(!stickersHidden && (it.viewTask.iconUrl || it.viewTask.sketchyKey)),
       notes: it.viewTask.notes || ''
     };
   }
@@ -1757,11 +1775,13 @@
     const weekItems = window.ScheduleAPI?.getTasksForWeek
       ? window.ScheduleAPI.getTasksForWeek(viewCtx.cursorDate || timeInfo.date)
       : [];
+    const stickersHidden = Boolean(window.ScheduleAPI?.getStickersHidden?.());
     const taskLines = weekItems.slice(0, 55).map(it => {
       const t = formatTaskForAIContext(it);
       const tags = [
         t.repeatWeekly ? 'lặp hàng tuần' : '1 ngày',
         t.completed ? 'đã xong' : 'chưa xong',
+        t.hasSticker ? 'có sticker' : '',
         t.notes ? `notes="${String(t.notes).slice(0, 80)}"` : ''
       ].filter(Boolean).join(', ');
       return `- id="${t.id}" | ${t.board} (${t.date}) | ${t.startTime}-${t.endTime} | "${t.title}" [${tags}]`;
@@ -1776,6 +1796,7 @@
       `Thời điểm hiện tại: ${timeInfo.weekday}, ngày ${timeInfo.date}, lúc ${timeInfo.time}.`,
       `Người dùng đang xem chế độ: ${viewCtx.viewMode} (mốc ngày: ${viewCtx.cursorDate}).`,
       `Các bảng hiện có: ${boardSummary}.`,
+      `Hiển thị sticker/icon trên thẻ công việc: ${stickersHidden ? 'ĐANG TẮT (không hiện sticker)' : 'ĐANG BẬT'}.`,
       taskLines.length
         ? `Danh sách việc tuần đang mở:\n${taskLines.join('\n')}`
         : 'Tuần đang mở hiện chưa có công việc nào.',
@@ -1786,6 +1807,7 @@
       '- TẠO VIỆC MỚI hoàn toàn: gọi `add_note_or_task`.',
       '- THÊM/SỬA/XÓA GHI CHÚ, ĐỔI TÊN, ĐỔI GIỜ, CHUYỂN NGÀY/THỨ cho một việc ĐÃ CÓ SẴN trong danh sách trên: BẮT BUỘC gọi `update_task` (truyền đúng `taskId` từ danh sách nếu thấy, hoặc `query` + `board`/`date`). TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để tạo thêm thẻ trùng lặp.',
       '- XÓA / HỦY / BỎ một công việc hoặc ghi chú (bao gồm "xóa cái bạn vừa thêm"): BẮT BUỘC gọi `delete_task` (truyền `taskId` hoặc `query` + `board`/`date`). Nếu người dùng chỉ muốn TẠM HỦY / NGHỈ RIÊNG TRONG TUẦN NÀY (tuần sau vẫn giữ), truyền `scope: "single_occurrence"`. TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để xóa.',
+      '- TẮT / ẨN / BỎ STICKER hoặc HÌNH MINH HỌA trên thẻ công việc ("tắt sticker đi", "bỏ hết sticker", "bỏ hình ở Tập Calis"): BẮT BUỘC gọi `manage_stickers` (`action: "disable_all"` để tắt tất cả, `"enable_all"` để bật lại, hoặc `"remove_from_task"` cho 1 việc). TUYỆT ĐỐI KHÔNG nói đã tắt sticker nếu chưa gọi tool thành công!',
       '- ĐÁNH DẤU XONG / BỎ XONG: gọi `complete_task` hoặc `update_task`.',
       '- MỞ NHẠC / ĐỔI BÀI / MP3 / YOUTUBE: gọi `control_music` (`play_ambient`, `play_mp3`, `play_youtube` với `searchQuery`, hoặc `next` / `prev` / `pause` / `resume`).',
       '- BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
@@ -1909,6 +1931,22 @@
             : `Đã bỏ đánh dấu hoàn thành: "${updated.title}"`,
           taskTitle: updated.title
         };
+      }
+      case 'manage_stickers': {
+        if (!window.ScheduleAPI?.manageStickers) {
+          return { ok: false, error: 'Chức năng quản lý sticker chưa sẵn sàng.' };
+        }
+        const res = window.ScheduleAPI.manageStickers(args);
+        if (!res || !res.ok) {
+          return { ok: false, error: res?.error || 'Không thực hiện được thao tác sticker.' };
+        }
+        window.TanasAuth?.queueRemoteSave?.();
+        const label = res.action === 'disable_all'
+          ? 'Đã tắt toàn bộ sticker trên các thẻ công việc'
+          : (res.action === 'enable_all'
+            ? 'Đã bật lại sticker trên các thẻ công việc'
+            : `Đã bỏ sticker khỏi "${res.title}"`);
+        return { ...res, actionLabel: label };
       }
       case 'control_music': {
         if (args.action === 'pause') {
@@ -2467,6 +2505,7 @@
       deckSkin: deckState.skin || 'vinyl',
       mp3Tracks: Array.isArray(deckState.mp3Tracks) ? deckState.mp3Tracks.slice(0, 30) : [],
       lastTrack: buildLastTrackSnapshot(),
+      hideStickers: Boolean(window.ScheduleAPI?.getStickersHidden?.()),
       pomoMinutes: Math.max(1, Math.min(180, Number(pomo.minutes) || 25)),
       aiProvider: ['openai', 'gemini-classic', 'gemini-interactions'].includes(aiConfig.provider)
         ? aiConfig.provider
@@ -2534,6 +2573,10 @@
 
     if (prefs.lastTrack && typeof prefs.lastTrack === 'object' && deckState.source === 'none') {
       restoreLastTrackSnapshot(prefs.lastTrack);
+    }
+
+    if (typeof prefs.hideStickers === 'boolean' && window.ScheduleAPI?.setStickersHidden) {
+      window.ScheduleAPI.setStickersHidden(prefs.hideStickers, true);
     }
 
     if (typeof prefs.pomoMinutes === 'number' && Number.isFinite(prefs.pomoMinutes) && !pomo.running) {

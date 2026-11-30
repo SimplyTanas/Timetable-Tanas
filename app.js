@@ -338,7 +338,8 @@ let state = {
   searchQuery: '',
   activeMobileBoardId: null,
   draggedTaskId: null,
-  dragSourceDateStr: null
+  dragSourceDateStr: null,
+  hideStickers: false
 };
 
 function isMobileViewport() {
@@ -378,7 +379,8 @@ const LS_KEYS = {
   LAYOUT: 'schedule_app_layout_v1',
   STREAK: 'schedule_app_streak_v1',
   NOTIF: 'schedule_app_notif_v1',
-  DATA_OWNER: 'tanas_data_owner_id'
+  DATA_OWNER: 'tanas_data_owner_id',
+  HIDE_STICKERS: 'schedule_app_hide_stickers_v1'
 };
 
 const TAPE_CLASSES = ['pink', 'mint', 'blue', 'purple', 'yellow'];
@@ -915,7 +917,7 @@ function cleanLegacyLabels() {
         dirty = true;
       }
     }
-    if (!task.iconUrl && !task.sketchyKey) {
+    if (!state.hideStickers && !task.stickerRemoved && !task.iconUrl && !task.sketchyKey) {
       const def = DEFAULT_TASKS.find(d => d.id === task.id);
       if (def && def.iconUrl) {
         task.iconUrl = def.iconUrl;
@@ -1149,6 +1151,7 @@ function loadData() {
   const savedTasks = localStorage.getItem(LS_KEYS.TASKS);
   const savedHistory = localStorage.getItem(LS_KEYS.HISTORY);
   const savedLayout = localStorage.getItem(LS_KEYS.LAYOUT);
+  state.hideStickers = localStorage.getItem(LS_KEYS.HIDE_STICKERS) === '1';
 
   state.boards = savedBoards ? JSON.parse(savedBoards) : JSON.parse(JSON.stringify(DEFAULT_BOARDS));
   state.tasks = savedTasks ? JSON.parse(savedTasks) : JSON.parse(JSON.stringify(DEFAULT_TASKS));
@@ -1178,6 +1181,7 @@ function saveData() {
   localStorage.setItem(LS_KEYS.HISTORY, JSON.stringify(state.history || { version: 1 }));
   localStorage.setItem(LS_KEYS.MODE, isMobileViewport() ? 'mobile' : 'desktop');
   localStorage.setItem(LS_KEYS.LAYOUT, state.layout);
+  localStorage.setItem(LS_KEYS.HIDE_STICKERS, state.hideStickers ? '1' : '0');
   localStorage.setItem('schedule_last_saved_at', String(Date.now()));
   if (window.TanasAuth && typeof window.TanasAuth.isLoggedIn === 'function' && window.TanasAuth.isLoggedIn()) {
     const uid = window.TanasAuth.getUser?.()?.id;
@@ -2211,11 +2215,11 @@ function renderTaskCard(taskOrItem, boardArg = null) {
           onchange="toggleTaskComplete('${task.id}', '${dateStr}')"
           class="mt-0.5 sm:mt-1 w-5 h-5 sm:w-4 sm:h-4 rounded-md border-2 border-stone-800 text-pink-500 focus:ring-pink-400 cursor-pointer flex-shrink-0"
         >
-        ${viewTask.sketchyKey ? `
+        ${!state.hideStickers && viewTask.sketchyKey ? `
           <div class="w-9 h-9 rounded-xl bg-pink-50 dark:bg-stone-800 border-2 border-stone-800 dark:border-stone-500 flex items-center justify-center flex-shrink-0 text-stone-800 dark:text-stone-100 shadow-sm">
             ${sketchyHtml(viewTask.sketchyKey, { size: 22, accent: '#fef08a' })}
           </div>
-        ` : (viewTask.iconUrl ? `
+        ` : (!state.hideStickers && viewTask.iconUrl ? `
           <img src="${viewTask.iconUrl}" alt="sticker" class="task-sticker-img flex-shrink-0 animate-cute-bounce">
         ` : '')}
         <div class="flex-1 min-w-0">
@@ -3897,11 +3901,11 @@ function renderPosterBoards(isDark, weekDates = null) {
             const task = it.viewTask;
             return `
             <div class="poster-task-item" style="border-left: 3px solid ${task.priority === 'high' ? '#f43f5e' : (task.priority === 'low' ? '#34d399' : '#fbbf24')};">
-              ${task.sketchyKey ? `
+              ${!state.hideStickers && task.sketchyKey ? `
                 <span style="width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; flex-shrink: 0; color: ${isDark ? '#f5f5f4' : '#1c1917'};">
                   ${sketchyHtml(task.sketchyKey, { size: 15, accent: isDark ? '#52525b' : '#fef08a', animate: false })}
                 </span>
-              ` : (task.iconUrl ? `
+              ` : (!state.hideStickers && task.iconUrl ? `
                 <img src="${task.iconUrl}" crossOrigin="anonymous" class="poster-task-sticker" style="width: 17px; height: 17px; object-fit: contain; margin-right: 4px; flex-shrink: 0;">
               ` : '')}
               <span class="poster-task-time">
@@ -4560,12 +4564,23 @@ window.ScheduleAPI = {
   findTasks: (params = {}) => resolveAITaskCandidates(params),
   setViewMode,
   jumpToDate,
+  getStickersHidden: () => Boolean(state.hideStickers),
+  setStickersHidden: (hidden, silent = false) => {
+    state.hideStickers = Boolean(hidden);
+    localStorage.setItem(LS_KEYS.HIDE_STICKERS, state.hideStickers ? '1' : '0');
+    if (!silent) {
+      saveData();
+      renderAll();
+    }
+    return state.hideStickers;
+  },
   getExportPayload: () => ({
     boards: state.boards,
     tasks: state.tasks,
     history: state.history,
     deviceMode: isMobileViewport() ? 'mobile' : 'desktop',
     layout: state.layout,
+    hideStickers: Boolean(state.hideStickers),
     theme: localStorage.getItem(LS_KEYS.THEME) || 'light',
     streak: (() => {
       try { return JSON.parse(localStorage.getItem(LS_KEYS.STREAK) || 'null'); } catch (_) { return null; }
@@ -4589,6 +4604,10 @@ window.ScheduleAPI = {
       localStorage.setItem(LS_KEYS.STREAK, JSON.stringify(data.streak));
     } else {
       localStorage.removeItem(LS_KEYS.STREAK);
+    }
+    if (typeof data.hideStickers === 'boolean') {
+      state.hideStickers = data.hideStickers;
+      localStorage.setItem(LS_KEYS.HIDE_STICKERS, state.hideStickers ? '1' : '0');
     }
     if (data.preferences && window.StudioModules?.applyPreferences) {
       window.StudioModules.applyPreferences(data.preferences);
@@ -4629,8 +4648,10 @@ window.ScheduleAPI = {
     state.cursorDate = getLocalDateStr();
     state.filterStatus = 'all';
     state.searchQuery = '';
+    state.hideStickers = false;
     normalizeScheduleData(Date.now());
     state.activeMobileBoardId = findTodayBoardId(state.cursorDate);
+    localStorage.removeItem(LS_KEYS.HIDE_STICKERS);
     localStorage.removeItem(LS_KEYS.BOARDS);
     localStorage.removeItem(LS_KEYS.TASKS);
     localStorage.removeItem(LS_KEYS.HISTORY);
@@ -4706,8 +4727,8 @@ window.ScheduleAPI = {
       category: params.category || 'Việc cá nhân',
       priority: ['high', 'medium', 'low'].includes(params.priority) ? params.priority : 'medium',
       notes: params.notes || '',
-      iconUrl: params.sketchyKey ? null : suggestStickerForText(title, params.category || ''),
-      sketchyKey: params.sketchyKey || null,
+      iconUrl: (state.hideStickers || params.noSticker || params.sketchyKey) ? null : suggestStickerForText(title, params.category || ''),
+      sketchyKey: state.hideStickers ? null : (params.sketchyKey || null),
       youtubeUrl: params.youtubeUrl || '',
       remindMinutes: Number(params.remindMinutes) || 0,
       subtasks,
@@ -4767,6 +4788,12 @@ window.ScheduleAPI = {
     if (typeof params.youtubeUrl === 'string') {
       task.youtubeUrl = params.youtubeUrl.trim();
       updatedFields.push('youtubeUrl');
+    }
+    if (params.removeSticker === true) {
+      task.iconUrl = null;
+      task.sketchyKey = null;
+      task.stickerRemoved = true;
+      updatedFields.push('sticker');
     }
     if (Array.isArray(params.subtasks)) {
       task.subtasks = params.subtasks.filter(Boolean).map((st, idx) => ({
@@ -4927,6 +4954,46 @@ window.ScheduleAPI = {
     const res = setTaskWeekSkipped(task.id, resolvedDate, false);
     const board = state.boards.find(b => b.id === task.boardId) || null;
     return { ok: Boolean(res), task: res?.task, boardTitle: board ? board.title : '', date: res?.targetDate };
+  },
+  manageStickers: (params = {}) => {
+    const action = params.action || 'disable_all';
+    if (action === 'disable_all') {
+      state.hideStickers = true;
+      localStorage.setItem(LS_KEYS.HIDE_STICKERS, '1');
+      saveData();
+      renderAll();
+      return { ok: true, action: 'disable_all', hidden: true };
+    }
+    if (action === 'enable_all') {
+      state.hideStickers = false;
+      localStorage.setItem(LS_KEYS.HIDE_STICKERS, '0');
+      saveData();
+      renderAll();
+      return { ok: true, action: 'enable_all', hidden: false };
+    }
+    if (action === 'remove_from_task') {
+      const candidates = resolveAITaskCandidates(params);
+      if (!candidates.length) {
+        return { ok: false, error: `Không tìm thấy công việc phù hợp với "${params.query || params.taskId || ''}" để bỏ sticker.` };
+      }
+      const target = candidates[0];
+      const task = target.task;
+      const contextDate = target.dateStr || state.cursorDate || getLocalDateStr();
+      maybeSnapshotRecurringRevision(task, contextDate);
+      task.iconUrl = null;
+      task.sketchyKey = null;
+      task.stickerRemoved = true;
+      saveData();
+      renderAll();
+      return {
+        ok: true,
+        action: 'remove_from_task',
+        taskId: task.id,
+        title: target.viewTask.title,
+        boardTitle: target.board ? target.board.title : ''
+      };
+    }
+    return { ok: false, error: `Thao tác sticker không hợp lệ: ${action}` };
   },
   completeTask: (queryOrParams, dateStr = null) => {
     const params = (queryOrParams && typeof queryOrParams === 'object')
