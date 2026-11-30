@@ -35,7 +35,9 @@
 
   function loadStoredVolume() {
     try {
-      const v = Number(localStorage.getItem(STORAGE_KEYS.VOLUME));
+      const raw = localStorage.getItem(STORAGE_KEYS.VOLUME);
+      if (raw === null || raw === '') return 55;
+      const v = Number(raw);
       return Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 55;
     } catch (_) {
       return 55;
@@ -269,10 +271,11 @@
     const u = new URL(`${cleanBase}/join`);
     u.searchParams.set('room', mirotalkRoom);
     u.searchParams.set('name', displayName || getPreferredDisplayName());
-    u.searchParams.set('audio', '1');
+    // Enter room immediately without blocking on cam/mic hardware; users can enable Mic/Cam inside MiroTalk
+    u.searchParams.set('audio', '0');
     u.searchParams.set('video', '0');
     u.searchParams.set('screen', '0');
-    u.searchParams.set('chat', '1');
+    u.searchParams.set('chat', '0');
     u.searchParams.set('notify', '0');
     return u.toString();
   }
@@ -1561,12 +1564,18 @@
     callState.isModalOpen = true;
     callState.isMinimized = false;
     syncModalViewState();
-    populateCreatePickers();
-    await Promise.all([refreshLobby({ silent: true }), refreshPeersDirectory()]);
-    connectCallSSE(callState.activeRoom ? callState.activeRoom.roomCode : '');
-    if (window.Sketchy && typeof window.Sketchy.hydrate === 'function') {
-      window.Sketchy.hydrate($('modal-call'));
-    }
+    try { populateCreatePickers(); } catch (_) {}
+    try {
+      if (window.Sketchy && typeof window.Sketchy.hydrate === 'function') {
+        window.Sketchy.hydrate($('modal-call'));
+      }
+    } catch (_) {}
+    try {
+      await Promise.all([refreshLobby({ silent: true }), refreshPeersDirectory()]);
+    } catch (_) {}
+    try {
+      connectCallSSE(callState.activeRoom ? callState.activeRoom.roomCode : '');
+    } catch (_) {}
   }
 
   function closeOrMinimizeModal() {
@@ -1622,7 +1631,10 @@
   }
 
   function bindEvents() {
-    $('btn-open-call-modal')?.addEventListener('click', () => {
+    document.addEventListener('click', (e) => {
+      const openBtn = e.target?.closest?.('#btn-open-call-modal');
+      if (!openBtn) return;
+      e.preventDefault();
       if (callState.activeRoom && callState.isMinimized) {
         callState.isModalOpen = true;
         callState.isMinimized = false;
@@ -1630,6 +1642,17 @@
       } else {
         openModal();
       }
+    });
+
+    $('modal-call')?.addEventListener('click', (e) => {
+      if (e.target === $('modal-call')) {
+        closeOrMinimizeModal();
+      }
+    });
+
+    window.addEventListener('tanas:auth-changed', () => {
+      refreshLobby({ silent: true });
+      if (callState.isModalOpen) refreshPeersDirectory();
     });
 
     $('btn-call-close')?.addEventListener('click', closeOrMinimizeModal);

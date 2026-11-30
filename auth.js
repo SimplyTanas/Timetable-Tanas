@@ -161,6 +161,9 @@
         currentLastSyncAt = data.storage.updatedAt;
       }
     }
+    try {
+      window.dispatchEvent(new CustomEvent('tanas:auth-changed', { detail: { user: currentUser } }));
+    } catch (_) {}
   }
 
   function setAuthLoading(isLoading) {
@@ -578,6 +581,9 @@
     window.ScheduleAPI?.resetToDefaultView?.('guest');
     updateHeaderAuthUI();
     renderAuthModalView();
+    try {
+      window.dispatchEvent(new CustomEvent('tanas:auth-changed', { detail: { user: null } }));
+    } catch (_) {}
     window.ScheduleAPI?.showToast('Đã đăng xuất và dọn dữ liệu riêng tư khỏi trình duyệt.');
   }
 

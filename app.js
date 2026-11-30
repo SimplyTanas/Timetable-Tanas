@@ -2272,19 +2272,13 @@ function renderTaskCard(taskOrItem, boardArg = null) {
 
       <!-- Bottom Card Actions -->
       <div class="flex flex-wrap items-center justify-between gap-1.5 mt-2 pt-1.5 border-t border-dashed border-stone-300 dark:border-stone-700">
-        <div class="flex items-center gap-1">
-          ${viewTask.youtubeUrl ? `
+        ${viewTask.youtubeUrl ? `
+          <div class="flex items-center gap-1">
             <button onclick="openTaskYouTube('${task.id}')" class="px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/70 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-700 text-[10px] font-black flex items-center gap-1 transition" title="Phát video / nhạc YouTube đính kèm">
               ${sketchyHtml('play', { size: 11, accent: '#fecdd3' })}<span>YouTube</span>
             </button>
-          ` : ''}
-          <button onclick="startPomodoroForTask('${task.id}')" class="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/70 dark:hover:bg-amber-900 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-[10px] font-bold flex items-center gap-1 transition" title="Bắt đầu đồng hồ tập trung cho việc này">
-            ${sketchyHtml('timer', { size: 12, accent: '#fde68a' })}<span>Tập trung</span>
-          </button>
-          <button onclick="openCallForTask('${task.id}', '${dateStr}')" class="px-2 py-0.5 rounded-lg bg-cyan-100 hover:bg-cyan-200 dark:bg-cyan-950/70 dark:hover:bg-cyan-900 text-cyan-800 dark:text-cyan-300 border border-cyan-300 dark:border-cyan-700 text-[10px] font-bold flex items-center gap-1 transition" title="${viewTask.callServerMode === 'fallback' ? 'Call MiroTalk P2P (Đang đồng bộ: Dự phòng)' : viewTask.callServerMode === 'self' ? 'Call MiroTalk P2P (Đang đồng bộ: Tự host)' : 'Mở hoặc vào phòng Call Nhóm / Riêng cho việc này'}">
-            ${sketchyHtml('phone', { size: 11, accent: '#a5f3fc' })}<span>Call${viewTask.callServerMode === 'fallback' ? ' · Dự phòng' : (viewTask.callServerMode === 'self' ? ' · Tự host' : '')}</span>
-          </button>
-        </div>
+          </div>
+        ` : ''}
 
         <div class="flex items-center gap-2 ml-auto">
           <button type="button" onclick="skipTaskForWeek('${task.id}', '${dateStr}')" class="btn-skip-week text-[11px] font-bold text-stone-500 sm:text-stone-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-1 py-1 px-1.5 sm:p-0 rounded-lg transition" title="${isRecurring ? 'Tạm hủy riêng trong tuần này (các tuần sau vẫn lặp lại)' : 'Tạm hủy trong tuần này (có thể khôi phục bên dưới)'}">
