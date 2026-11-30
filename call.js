@@ -644,7 +644,7 @@
     }
 
     const origin = window.location.origin.startsWith('http') ? window.location.origin : '';
-    const src = `https://www.youtube.com/embed/${cleanId}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1&autoplay=${autoplay ? 1 : 0}&start=${Math.max(0, Math.floor(startSec || 0))}${origin ? `&origin=${encodeURIComponent(origin)}` : ''}`;
+    const src = `https://www.youtube.com/embed/${cleanId}?enablejsapi=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&rel=0&modestbranding=1&playsinline=1&autoplay=${autoplay ? 1 : 0}&start=${Math.max(0, Math.floor(startSec || 0))}${origin ? `&origin=${encodeURIComponent(origin)}` : ''}`;
 
     ytBox.innerHTML = `<iframe id="call-yt-embed-frame" class="w-full h-full border-0" src="${src}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
 
@@ -699,7 +699,16 @@
         mountCallYouTubeIframe(vid, targetSec, music.isPlaying);
       } else if (vid) {
         sendCallYtCommand('seekTo', [targetSec, true]);
-        sendCallYtCommand(music.isPlaying ? 'playVideo' : 'pauseVideo', []);
+        if (music.isPlaying) {
+          sendCallYtCommand('playVideo', []);
+        } else {
+          sendCallYtCommand('pauseVideo', []);
+          setTimeout(() => {
+            if (callState.activeRoom?.musicState && !callState.activeRoom.musicState.isPlaying && callState.ytVideoId === vid) {
+              sendCallYtCommand('pauseVideo', []);
+            }
+          }, 160);
+        }
       }
     } else if (source === 'mp3') {
       stopAmbientSynth();
@@ -837,10 +846,13 @@
 
     const lockControls = [
       playPauseBtn,
+      $('btn-call-music-back10'),
+      $('btn-call-music-fwd10'),
       seekSlider,
       $('btn-call-yt-play'),
       $('btn-call-mp3-play'),
-      ...Array.from(document.querySelectorAll('.btn-call-ambient'))
+      ...Array.from(document.querySelectorAll('.btn-call-ambient')),
+      ...Array.from(document.querySelectorAll('.btn-call-yt-pick'))
     ].filter(Boolean);
     lockControls.forEach(el => {
       el.disabled = !allowed;
@@ -889,7 +901,7 @@
       });
       if (data.room) {
         callState.activeRoom = data.room;
-        applyRoomMusicState(data.room.musicState, { forceResync: payload.action === 'change' || payload.action === 'seek' });
+        applyRoomMusicState(data.room.musicState, { forceResync: payload.action === 'change' });
       }
     } catch (err) {
       showToast(err.message || 'Không thể cập nhật nhạc chung.');
@@ -955,6 +967,7 @@
           });
         });
       });
+      renderMusicPanelUI();
     } catch (err) {
       if (resultsEl) {
         resultsEl.innerHTML = `<div class="text-[11px] font-bold text-rose-600 p-2">${escapeHtml(err.message || 'Lỗi tìm YouTube')}</div>`;
@@ -1755,8 +1768,24 @@
       showToast('Đã đồng bộ lại đúng giây với phòng!');
     });
 
+    $('call-music-seek')?.addEventListener('input', (e) => {
+      const curLabel = $('call-music-time-cur');
+      if (curLabel) curLabel.textContent = formatSec(Number(e.target.value) || 0);
+    });
     $('call-music-seek')?.addEventListener('change', (e) => {
       const pos = Math.max(0, Number(e.target.value) || 0);
+      sendRoomMusicUpdate({ action: 'seek', positionSec: pos });
+    });
+    $('btn-call-music-back10')?.addEventListener('click', () => {
+      const music = callState.activeRoom?.musicState;
+      if (!music || !(music.trackId || music.trackUrl)) return;
+      const pos = Math.max(0, computeEffectiveTrackPosition(music) - 10);
+      sendRoomMusicUpdate({ action: 'seek', positionSec: pos });
+    });
+    $('btn-call-music-fwd10')?.addEventListener('click', () => {
+      const music = callState.activeRoom?.musicState;
+      if (!music || !(music.trackId || music.trackUrl)) return;
+      const pos = Math.max(0, computeEffectiveTrackPosition(music) + 10);
       sendRoomMusicUpdate({ action: 'seek', positionSec: pos });
     });
 

@@ -1723,7 +1723,7 @@
               <div id="call-synced-yt-wrap" class="hidden rounded-xl overflow-hidden border border-stone-300 dark:border-stone-700 bg-black aspect-video max-h-36 w-full">
                 <div id="call-synced-yt-container" class="w-full h-full"></div>
               </div>
-              <audio id="call-synced-mp3-audio" preload="auto" crossorigin="anonymous" class="hidden"></audio>
+              <audio id="call-synced-mp3-audio" preload="auto" class="hidden"></audio>
 
               <!-- Shared Seek Bar & Transport -->
               <div class="space-y-1">
@@ -1734,7 +1734,9 @@
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
+                <button type="button" id="btn-call-music-back10" class="btn-cute bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 px-2 py-1 text-[11px] font-black" title="Tua lùi 10 giây cho cả phòng">-10s</button>
                 <button type="button" id="btn-call-music-playpause" class="btn-cute flex-1 justify-center bg-pink-300 hover:bg-pink-400 text-stone-900 py-1 text-xs font-black">Phát chung</button>
+                <button type="button" id="btn-call-music-fwd10" class="btn-cute bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 px-2 py-1 text-[11px] font-black" title="Tua tới 10 giây cho cả phòng">+10s</button>
                 <button type="button" id="btn-call-music-resync" class="btn-cute bg-cyan-200 hover:bg-cyan-300 text-stone-900 px-2.5 py-1 text-xs font-black" title="Đồng bộ lại đúng giây với phòng">Đồng bộ</button>
               </div>
             </div>
@@ -1797,6 +1799,6 @@
   <!-- Studio Features Script (AI Assistant, Music & YouTube Player, Pomodoro & Live Tracker) -->
   <script src="studio.js?v=20261201-2"></script>
   <!-- Group / Private MiroTalk Call & Client-Side Synced Music -->
-  <script src="call.js?v=20261201-2"></script>
+  <script src="call.js?v=20261201-3"></script>
 </body>
 </html>
