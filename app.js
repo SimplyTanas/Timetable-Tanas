@@ -988,7 +988,7 @@ function normalizeScheduleData(anchorMs = null) {
   return dirty;
 }
 
-function resolveTaskForDate(task, dateStr) {
+function resolveTaskForDate(task, dateStr, opts = {}) {
   if (!task || !isValidDateStr(dateStr)) return null;
 
   let viewTask = task;
@@ -1000,6 +1000,9 @@ function resolveTaskForDate(task, dateStr) {
     }
   }
 
+  const isSkipped = Array.isArray(task.excludedDates) && task.excludedDates.includes(dateStr);
+  if (isSkipped && !opts.includeExcluded) return null;
+
   if (isValidDateStr(task.date)) {
     if (task.date !== dateStr) return null;
     return {
@@ -1007,6 +1010,7 @@ function resolveTaskForDate(task, dateStr) {
       viewTask,
       dateStr,
       completed: Boolean(task.completed),
+      skipped: isSkipped,
       subtasks: Array.isArray(task.subtasks) ? task.subtasks.map(s => ({ ...s })) : []
     };
   }
@@ -1014,7 +1018,6 @@ function resolveTaskForDate(task, dateStr) {
   if (task.repeatWeekly === false) return null;
   if (isValidDateStr(task.effectiveFrom) && dateStr < task.effectiveFrom) return null;
   if (isValidDateStr(task.endedBefore) && dateStr >= task.endedBefore) return null;
-  if (Array.isArray(task.excludedDates) && task.excludedDates.includes(dateStr)) return null;
 
   const completed = Boolean(task.completedDates && task.completedDates[dateStr]);
   const doneIds = new Set(
@@ -1030,6 +1033,7 @@ function resolveTaskForDate(task, dateStr) {
     viewTask,
     dateStr,
     completed,
+    skipped: isSkipped,
     subtasks
   };
 }
@@ -1767,6 +1771,29 @@ function renderBoards() {
   renderWeekView(container);
 }
 
+function getSkippedItemsForBoard(board, boardDateStr = null) {
+  const weekDates = getWeekDates(getWeekStartStr(boardDateStr || state.cursorDate || getLocalDateStr()));
+  const checkDates = boardDateStr ? [boardDateStr] : weekDates;
+  const skipped = [];
+  const seen = new Set();
+
+  for (const task of state.tasks) {
+    if (!Array.isArray(task.excludedDates) || task.excludedDates.length === 0) continue;
+    for (const dStr of checkDates) {
+      if (!task.excludedDates.includes(dStr)) continue;
+      const resolved = resolveTaskForDate(task, dStr, { includeExcluded: true });
+      if (!resolved || !resolved.skipped) continue;
+      if (resolved.viewTask.boardId !== board.id) continue;
+      const key = `${task.id}__${dStr}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        skipped.push(resolved);
+      }
+    }
+  }
+  return skipped;
+}
+
 function renderBoardColumnHtml(board, items, index, opts = {}) {
   const todayStr = getLocalDateStr();
   const boardDateStr = opts.boardDateStr || null;
@@ -1782,6 +1809,7 @@ function renderBoardColumnHtml(board, items, index, opts = {}) {
   const emptyText = opts.emptyText || (isPast ? 'Không có công việc trong ngày này' : 'Chưa có công việc');
   const displayTitle = sanitizeBoardTitle(board.title) || board.title;
   const boardMeta = getBoardSketchyMeta({ ...board, title: displayTitle });
+  const skippedItems = getSkippedItemsForBoard(board, boardDateStr);
 
   return `
     <div class="board-column sketch-box ${isToday ? 'is-today-board' : ''} ${isPast ? 'is-past-board' : ''} ${extraClass}" data-board-id="${board.id}" data-board-date="${boardDateStr || ''}" ondragover="handleBoardDragOver(event)" ondragenter="handleBoardDragEnter(event, '${board.id}')" ondragleave="handleBoardDragLeave(event)" ondrop="handleBoardDrop(event, '${board.id}', '${boardDateStr || ''}')">
@@ -1850,6 +1878,23 @@ function renderBoardColumnHtml(board, items, index, opts = {}) {
           </div>
         ` : items.map(item => renderTaskCard(item, board)).join('')}
       </div>
+
+      ${skippedItems.length > 0 ? `
+        <div class="skipped-week-tray px-2.5 py-1.5 border-t border-dashed border-amber-400/70 dark:border-amber-700/70 bg-amber-50/50 dark:bg-amber-950/20 space-y-1 max-h-[88px] overflow-y-auto">
+          <div class="text-[10px] font-black text-amber-700 dark:text-amber-300 flex items-center gap-1">
+            ${sketchyHtml('pause', { size: 11, animate: false })}
+            <span>Đã tạm hủy tuần này (${skippedItems.length})</span>
+          </div>
+          ${skippedItems.map(sk => `
+            <div class="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg bg-white/80 dark:bg-stone-900/80 border border-dashed border-amber-300 dark:border-amber-700 text-[11px]">
+              <span class="line-through opacity-75 truncate font-semibold text-stone-700 dark:text-stone-300" title="${escapeHtml(sk.viewTask.title)}">${escapeHtml(sk.viewTask.title)}</span>
+              <button type="button" onclick="restoreSkippedTask('${sk.task.id}', '${sk.dateStr}')" class="btn-restore-skipped flex-shrink-0 px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/60 dark:hover:bg-emerald-800 text-emerald-800 dark:text-emerald-200 border border-emerald-400 text-[10px] font-black inline-flex items-center gap-1 transition" title="Khôi phục việc này lại vào tuần">
+                ${sketchyHtml('reset', { size: 10, animate: false })} Khôi phục
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
 
       <!-- Quick Add Footer -->
       <div class="p-2 border-t-2 border-stone-800 dark:border-stone-200 bg-stone-50/60 dark:bg-stone-900/60">
@@ -2217,6 +2262,9 @@ function renderTaskCard(taskOrItem, boardArg = null) {
         </div>
 
         <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="skipTaskForWeek('${task.id}', '${dateStr}')" class="btn-skip-week text-[11px] font-bold text-stone-500 sm:text-stone-400 hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-1 py-1 px-1.5 sm:p-0 rounded-lg transition" title="${isRecurring ? 'Tạm hủy riêng trong tuần này (các tuần sau vẫn lặp lại)' : 'Tạm hủy trong tuần này (có thể khôi phục bên dưới)'}">
+            ${sketchyHtml('pause', { size: 12 })} Tạm hủy
+          </button>
           <button onclick="editTask('${task.id}', '${dateStr}')" class="text-[11px] font-bold text-stone-500 sm:text-stone-400 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 py-1 px-1.5 sm:p-0 rounded-lg transition">
             ${sketchyHtml('edit', { size: 12 })} Sửa
           </button>
@@ -2743,6 +2791,46 @@ function deleteTask(taskId, contextDateStr = null) {
     renderAll();
     showToast('Đã xóa việc cần làm khỏi sổ.');
   }
+}
+
+function setTaskWeekSkipped(taskId, contextDateStr = null, shouldSkip = true) {
+  const task = state.tasks.find(t => t.id === taskId);
+  if (!task) return null;
+
+  const targetDate = isValidDateStr(contextDateStr)
+    ? contextDateStr
+    : (isValidDateStr(task.date) ? task.date : (state.cursorDate || getLocalDateStr()));
+
+  if (!Array.isArray(task.excludedDates)) task.excludedDates = [];
+  if (shouldSkip) {
+    if (!task.excludedDates.includes(targetDate)) task.excludedDates.push(targetDate);
+    if (task.completedDates) delete task.completedDates[targetDate];
+    if (task.subtasksDoneByDate) delete task.subtasksDoneByDate[targetDate];
+  } else {
+    task.excludedDates = task.excludedDates.filter(d => d !== targetDate);
+  }
+
+  syncStreakForDate(targetDate);
+  saveData();
+  renderAll();
+  return { task, targetDate };
+}
+
+function skipTaskForWeek(taskId, contextDateStr = null) {
+  const res = setTaskWeekSkipped(taskId, contextDateStr, true);
+  if (!res) return;
+  const isRecurring = !isValidDateStr(res.task.date);
+  showToast(
+    isRecurring
+      ? `Đã tạm hủy "${res.task.title}" trong tuần này (tuần sau vẫn lặp lại).`
+      : `Đã tạm hủy "${res.task.title}" trong tuần này (bấm Khôi phục để mở lại).`
+  );
+}
+
+function restoreSkippedTask(taskId, contextDateStr = null) {
+  const res = setTaskWeekSkipped(taskId, contextDateStr, false);
+  if (!res) return;
+  showToast(`Đã khôi phục "${res.task.title}" trở lại lịch!`);
 }
 
 // --- Board CRUD Operations ---
@@ -4770,10 +4858,11 @@ window.ScheduleAPI = {
       : [];
 
     let mode = 'deleted';
-    if (isRecurring && scope === 'single_occurrence') {
+    if (scope === 'single_occurrence') {
       if (!Array.isArray(task.excludedDates)) task.excludedDates = [];
       if (!task.excludedDates.includes(targetDate)) task.excludedDates.push(targetDate);
       if (task.completedDates) delete task.completedDates[targetDate];
+      if (task.subtasksDoneByDate) delete task.subtasksDoneByDate[targetDate];
       mode = 'skipped_single';
     } else if (isRecurring && pastCompletionDates.length > 0 && scope !== 'all') {
       if (!isValidDateStr(task.endedBefore) || targetDate < task.endedBefore) {
@@ -4803,6 +4892,41 @@ window.ScheduleAPI = {
       boardTitle: target.board ? target.board.title : '',
       date: targetDate
     };
+  },
+  skipTaskForWeek: (params = {}) => {
+    const candidates = resolveAITaskCandidates({ ...params, preferLatest: true });
+    if (!candidates.length) {
+      return { ok: false, error: `Không tìm thấy công việc phù hợp với "${params.query || params.taskId || ''}" để tạm hủy.` };
+    }
+    const target = candidates[0];
+    const res = setTaskWeekSkipped(target.task.id, target.dateStr, true);
+    return {
+      ok: Boolean(res),
+      task: res?.task,
+      boardTitle: target.board ? target.board.title : '',
+      date: res?.targetDate || target.dateStr
+    };
+  },
+  restoreSkippedTask: (params = {}) => {
+    const id = String(params.taskId || params.id || '').trim();
+    const targetDate = isValidDateStr(params.date) ? params.date : (state.cursorDate || getLocalDateStr());
+    let task = id ? state.tasks.find(t => t.id === id) : null;
+    let resolvedDate = targetDate;
+    if (!task && params.query) {
+      const q = String(params.query).toLowerCase().trim();
+      for (const candidate of state.tasks) {
+        if (!Array.isArray(candidate.excludedDates) || !candidate.excludedDates.length) continue;
+        if ((candidate.title || '').toLowerCase().includes(q)) {
+          task = candidate;
+          resolvedDate = candidate.excludedDates.includes(targetDate) ? targetDate : candidate.excludedDates[0];
+          break;
+        }
+      }
+    }
+    if (!task) return { ok: false, error: 'Không tìm thấy việc đang tạm hủy để khôi phục.' };
+    const res = setTaskWeekSkipped(task.id, resolvedDate, false);
+    const board = state.boards.find(b => b.id === task.boardId) || null;
+    return { ok: Boolean(res), task: res?.task, boardTitle: board ? board.title : '', date: res?.targetDate };
   },
   completeTask: (queryOrParams, dateStr = null) => {
     const params = (queryOrParams && typeof queryOrParams === 'object')

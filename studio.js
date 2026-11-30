@@ -1785,7 +1785,7 @@
       'Quy tắc dùng công cụ bắt buộc:',
       '- TẠO VIỆC MỚI hoàn toàn: gọi `add_note_or_task`.',
       '- THÊM/SỬA/XÓA GHI CHÚ, ĐỔI TÊN, ĐỔI GIỜ, CHUYỂN NGÀY/THỨ cho một việc ĐÃ CÓ SẴN trong danh sách trên: BẮT BUỘC gọi `update_task` (truyền đúng `taskId` từ danh sách nếu thấy, hoặc `query` + `board`/`date`). TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để tạo thêm thẻ trùng lặp.',
-      '- XÓA / HỦY / BỎ một công việc hoặc ghi chú (bao gồm "xóa cái bạn vừa thêm"): BẮT BUỘC gọi `delete_task` (truyền `taskId` hoặc `query` + `board`/`date`). TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để xóa.',
+      '- XÓA / HỦY / BỎ một công việc hoặc ghi chú (bao gồm "xóa cái bạn vừa thêm"): BẮT BUỘC gọi `delete_task` (truyền `taskId` hoặc `query` + `board`/`date`). Nếu người dùng chỉ muốn TẠM HỦY / NGHỈ RIÊNG TRONG TUẦN NÀY (tuần sau vẫn giữ), truyền `scope: "single_occurrence"`. TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để xóa.',
       '- ĐÁNH DẤU XONG / BỎ XONG: gọi `complete_task` hoặc `update_task`.',
       '- MỞ NHẠC / ĐỔI BÀI / MP3 / YOUTUBE: gọi `control_music` (`play_ambient`, `play_mp3`, `play_youtube` với `searchQuery`, hoặc `next` / `prev` / `pause` / `resume`).',
       '- BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
@@ -1887,7 +1887,7 @@
           lastAIAffectedTask = null;
         }
         const modeTxt = res.mode === 'skipped_single'
-          ? `Đã bỏ riêng ngày ${res.date}`
+          ? `Đã tạm hủy trong tuần (${res.date})`
           : (res.mode === 'ended_recurring' ? `Đã ngừng lặp từ ${res.date}` : `Đã xóa khỏi ${res.boardTitle || 'sổ'}`);
         return {
           ok: true,
