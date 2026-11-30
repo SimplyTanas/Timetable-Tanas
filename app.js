@@ -3899,19 +3899,18 @@ function renderPosterBoards(isDark, weekDates = null) {
       animate: false
     });
     const emptyMsg = emptyLabels[index % emptyLabels.length];
-    const shortDate = boardDateStr ? ` (${formatShortDateVN(boardDateStr)})` : '';
     const displayTitle = sanitizeBoardTitle(board.title) || board.title;
     const boardMeta = getBoardSketchyMeta({ ...board, title: displayTitle });
 
     return `
-      <div class="poster-day-card" style="border-top: 3px solid ${board.color};">
+      <div class="poster-day-card" data-board-date="${escapeHtml(boardDateStr || '')}" style="border-top: 3px solid ${board.color};">
         <!-- Mini Washi Tape accent pinning the card -->
         <div class="poster-mini-tape" style="background-color: ${board.color};"></div>
 
         <div class="poster-day-header">
           <span class="flex items-center gap-1.5 poster-day-title" style="color: ${isDark ? '#f5f5f4' : '#1c1917'}; font-size: 0.78rem; font-weight: 800;">
             <span style="width: 7px; height: 7px; border-radius: 50%; background-color: ${board.color}; display: inline-block;"></span>
-            <span class="poster-day-title-text">${escapeHtml(displayTitle + shortDate)}</span>
+            <span class="poster-day-title-text">${escapeHtml(displayTitle)}</span>
             <span class="poster-day-icon inline-flex items-center">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
           </span>
           <span class="poster-day-count" style="background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'};">
@@ -3968,7 +3967,7 @@ function generatePosterHTML(forCapture = false) {
 
   if (format === 'mobile') {
     return `
-      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''} ${captureCls}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
+      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
         
         <!-- Top Decorative Washi Tape -->
         <div class="washi-tape coral" style="top: -6px;"></div>
@@ -3994,13 +3993,26 @@ function generatePosterHTML(forCapture = false) {
           </div>
         </div>
 
+        <!-- Bottom Lock Screen Flashlight & Camera Safe Zone -->
+        <div class="poster-bottom-lockscreen">
+          ${!forCapture ? `
+            <div class="lockscreen-bottom-mockup">
+              <span class="lockscreen-btn-circle" aria-hidden="true">${sketchyHtml('sun', { size: 15, accent: isDark ? '#52525b' : '#fef08a', animate: false })}</span>
+              <span class="mockup-hint" style="margin-top:0;">Chừa khoảng trống cho nút Đèn pin &amp; Camera (để trống khi lưu ảnh)</span>
+              <span class="lockscreen-btn-circle" aria-hidden="true">${sketchyHtml('camera', { size: 15, accent: isDark ? '#52525b' : '#fef08a', animate: false })}</span>
+            </div>
+          ` : `
+            <!-- Empty bottom space reserved for phone lock screen flashlight/camera buttons -->
+          `}
+        </div>
+
       </div>
     `;
   }
 
   // Desktop or Poster format
   return `
-    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''} ${captureCls}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
+    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''} ${captureCls}" data-week-range="${escapeHtml(weekRangeLabel)}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
       
       <!-- Top Decorative Washi Tape -->
       <div class="washi-tape coral" style="top: -6px;"></div>

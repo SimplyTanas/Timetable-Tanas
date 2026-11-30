@@ -494,12 +494,12 @@ body {
   width: 720px;
   min-height: 1280px;
   height: auto;
-  padding: 1.15rem 1.25rem 1.1rem 1.25rem;
+  padding: 1.15rem 1.25rem 0.9rem 1.25rem;
 }
 
 /* Dedicated Lockscreen Clock Area (top space reserved for lock screen clock) */
 .poster-clock-area {
-  height: 310px;
+  height: 295px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -560,7 +560,42 @@ body {
   color: #a1a1aa;
 }
 
-/* Schedule Bottom Area (Bottom 2/3) */
+/* Bottom Lockscreen Safe Area (space for Flashlight, Camera & Home bar) */
+.poster-bottom-lockscreen {
+  height: 118px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1.25rem 0.45rem 1.25rem;
+}
+.lockscreen-bottom-mockup {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  opacity: 0.78;
+}
+.lockscreen-btn-circle {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2px dashed rgba(168, 162, 158, 0.65);
+  background: rgba(255, 255, 255, 0.35);
+  color: #57534e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.dark-theme .lockscreen-btn-circle {
+  border-color: rgba(113, 113, 122, 0.7);
+  background: rgba(39, 39, 42, 0.55);
+  color: #d4d4d8;
+}
+
+/* Schedule Bottom Area (Middle Area between clock & bottom lockscreen controls) */
 .poster-schedule-area {
   flex: 1;
   display: flex;
