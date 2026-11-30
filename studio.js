@@ -119,7 +119,103 @@
     updateDeckUI();
   }
 
+  function isCallDeckSyncActive() {
+    const chk = document.getElementById('check-music-sync-with-call');
+    const enabled = chk ? chk.checked : true;
+    return Boolean(enabled && window.CallModule && typeof window.CallModule.isPersonalSyncActive === 'function' && window.CallModule.isPersonalSyncActive());
+  }
+
+  function applyDeckMirrorFromCall(music, effectiveSec = 0, durationSec = 0) {
+    const banner = document.getElementById('music-call-sync-banner');
+    if (banner) {
+      banner.classList.toggle('hidden', !music);
+    }
+    if (!music) return;
+    const hasTrack = Boolean(music.trackId || music.trackUrl);
+    if (!hasTrack) return;
+    deckState.source = ['youtube', 'mp3', 'ambient'].includes(music.source) ? music.source : 'youtube';
+    deckState.title = music.title || 'Nhạc đồng bộ Call';
+    deckState.isPlaying = Boolean(music.isPlaying);
+    deckState.currentTime = Math.max(0, Number(effectiveSec) || 0);
+    deckState.duration = Math.max(0, Number(durationSec) || 0);
+    if (music.source === 'youtube') {
+      deckState.activeYtId = music.trackId || '';
+      deckState.activeYtUrl = music.trackUrl || (music.trackId ? `https://www.youtube.com/watch?v=${music.trackId}` : '');
+    } else if (music.source === 'mp3') {
+      const idx = deckState.mp3Tracks.findIndex(t => t.url === music.trackUrl);
+      deckState.mp3Idx = idx;
+    } else if (music.source === 'ambient') {
+      currentAmbientPreset = music.trackId || 'lofi';
+    }
+    updateDeckUI();
+    renderMp3Playlist();
+  }
+
+  function refreshCallSyncBanner(inCall = false) {
+    const banner = document.getElementById('music-call-sync-banner');
+    if (banner) {
+      banner.classList.toggle('hidden', !inCall);
+    }
+  }
+
+  function getDeckSnapshot() {
+    const snap = buildLastTrackSnapshot();
+    const curSec = deckState.source === 'mp3'
+      ? (document.getElementById('mp3-audio-player')?.currentTime || deckState.currentTime || 0)
+      : (deckState.currentTime || 0);
+    return {
+      source: deckState.source || 'none',
+      trackId: deckState.source === 'youtube' ? (deckState.activeYtId || '') : (deckState.source === 'ambient' ? (currentAmbientPreset || 'lofi') : (snap?.url?.slice(0, 64) || '')),
+      trackUrl: deckState.source === 'youtube' ? (deckState.activeYtUrl || '') : (snap?.url || ''),
+      title: deckState.title || snap?.title || '',
+      currentTime: Math.max(0, Number(curSec) || 0),
+      duration: Math.max(0, Number(deckState.duration) || 0),
+      isPlaying: Boolean(deckState.isPlaying),
+      skin: deckState.skin,
+      mp3Tracks: [...deckState.mp3Tracks],
+      relatedItems: [...lastYouTubeSearchItems]
+    };
+  }
+
+  function addMp3TrackToPersonalLibrary(rawUrl, customTitle = '') {
+    try {
+      const urlObj = new URL(String(rawUrl || '').trim());
+      if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') return false;
+      const cleanUrl = urlObj.toString();
+      let title = String(customTitle || '').trim();
+      if (!title) {
+        const seg = decodeURIComponent((urlObj.pathname.split('/').pop() || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ')).trim();
+        title = seg || urlObj.hostname;
+      }
+      if (!deckState.mp3Tracks.some(t => t.url === cleanUrl)) {
+        deckState.mp3Tracks.unshift({ id: `mp3_${Date.now()}`, title, url: cleanUrl });
+        if (deckState.mp3Tracks.length > 30) deckState.mp3Tracks.length = 30;
+        saveMp3TracksToStorage();
+        renderMp3Playlist();
+        window.TanasAuth?.queueRemoteSave();
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function startAmbientPreset(preset = 'lofi') {
+    currentAmbientPreset = AMBIENT_PRESETS_ORDER.includes(preset) ? preset : 'lofi';
+    if (isCallDeckSyncActive()) {
+      stopAmbientAudio(false);
+      pauseMp3Audio(false);
+      pauseYouTubeIframe(false);
+      window.CallModule.syncFromPersonalDeck('change', {
+        source: 'ambient',
+        trackId: currentAmbientPreset,
+        trackUrl: '',
+        title: AMBIENT_PRESET_NAMES[currentAmbientPreset] || 'Chill Offline',
+        positionSec: 0,
+        isPlaying: true
+      });
+      return;
+    }
     stopAmbientAudio(false);
     pauseMp3Audio(false);
     pauseYouTubeIframe(false);
@@ -129,7 +225,6 @@
       return;
     }
 
-    currentAmbientPreset = AMBIENT_PRESETS_ORDER.includes(preset) ? preset : 'lofi';
     cleanupTrackMediaResources('ambient');
     ambientPlaying = true;
     deckState.source = 'ambient';
@@ -836,6 +931,25 @@
     const item = deckState.mp3Tracks[idx];
     if (!item) return false;
 
+    if (isCallDeckSyncActive()) {
+      cleanupTrackMediaResources('none');
+      deckState.source = 'mp3';
+      deckState.mp3Idx = idx;
+      deckState.title = item.title;
+      deckState.isPlaying = true;
+      renderMp3Playlist();
+      updateDeckUI();
+      window.CallModule.syncFromPersonalDeck('change', {
+        source: 'mp3',
+        trackId: item.id || item.url.slice(0, 64),
+        trackUrl: item.url,
+        title: item.title,
+        positionSec: 0,
+        isPlaying: true
+      });
+      return true;
+    }
+
     if (ambientPlaying) stopAmbientAudio(false);
     cleanupTrackMediaResources('mp3');
     openMusicWidget('mp3');
@@ -889,6 +1003,30 @@
       lastYouTubeSearchItems = [];
     }
 
+    const startSecClean = Math.max(0, Math.floor(Number(startSec) || 0));
+    const displayTitle = title || (parsed.type === 'playlist' ? 'Playlist YouTube' : `Video (${parsed.id})`);
+
+    if (isCallDeckSyncActive()) {
+      cleanupTrackMediaResources('none');
+      deckState.source = 'youtube';
+      deckState.title = displayTitle;
+      deckState.activeYtUrl = parsed.watchUrl;
+      deckState.activeYtId = parsed.id;
+      deckState.currentTime = startSecClean;
+      deckState.isPlaying = true;
+      updateDeckUI();
+      if (parsed.type === 'video') hydrateRelatedYouTubeQueue(parsed.id);
+      window.CallModule.syncFromPersonalDeck('change', {
+        source: 'youtube',
+        trackId: parsed.id,
+        trackUrl: parsed.watchUrl,
+        title: displayTitle,
+        positionSec: startSecClean,
+        isPlaying: true
+      });
+      return true;
+    }
+
     cleanupTrackMediaResources('youtube');
     openMusicWidget('youtube');
 
@@ -902,14 +1040,12 @@
 
     const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
     const originParam = isHttp ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
-    const startSecClean = Math.max(0, Math.floor(Number(startSec) || 0));
     const startParam = startSecClean > 2 ? `&start=${startSecClean}` : '';
     const hiddenUiParams = 'controls=0&modestbranding=1&iv_load_policy=3&disablekb=1&rel=0&playsinline=1&enablejsapi=1';
     const embedSrc = parsed.type === 'playlist'
       ? `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(parsed.id)}&autoplay=1&${hiddenUiParams}${originParam}`
       : `https://www.youtube.com/embed/${encodeURIComponent(parsed.id)}?autoplay=1&${hiddenUiParams}${startParam}${originParam}${parsed.listId ? `&list=${encodeURIComponent(parsed.listId)}` : ''}`;
 
-    const displayTitle = title || (parsed.type === 'playlist' ? 'Playlist YouTube' : `Video (${parsed.id})`);
     deckState.source = 'youtube';
     deckState.title = displayTitle;
     deckState.activeYtUrl = parsed.watchUrl;
@@ -1247,6 +1383,13 @@
 
   function seekDeckTo(targetSec) {
     const clamped = Math.max(0, Number(targetSec) || 0);
+    if (isCallDeckSyncActive()) {
+      const bounded = deckState.duration > 0 ? Math.min(deckState.duration, clamped) : clamped;
+      deckState.currentTime = bounded;
+      updateDeckUI();
+      window.CallModule.syncFromPersonalDeck('seek', { positionSec: bounded });
+      return true;
+    }
     if (deckState.source === 'mp3') {
       const audio = document.getElementById('mp3-audio-player');
       if (audio) {
@@ -1278,6 +1421,14 @@
   }
 
   function toggleDeckPlayPause() {
+    if (isCallDeckSyncActive()) {
+      const roomMusic = window.CallModule?.getState?.()?.activeRoom?.musicState;
+      if (roomMusic && (roomMusic.trackId || roomMusic.trackUrl)) {
+        const nextAct = roomMusic.isPlaying ? 'pause' : 'play';
+        window.CallModule.syncFromPersonalDeck(nextAct, {});
+        return nextAct === 'play';
+      }
+    }
     if (deckState.source === 'mp3') {
       const audio = document.getElementById('mp3-audio-player');
       if (!audio) return false;
@@ -2980,6 +3131,9 @@
       persistLocalStudioPrefs();
       window.TanasAuth?.queueRemoteSave();
     });
+    document.getElementById('btn-music-open-call')?.addEventListener('click', () => {
+      window.CallModule?.openModal?.();
+    });
 
     loadLocalLastTrack();
     renderMp3Playlist();
@@ -3308,6 +3462,12 @@
       pauseMp3Audio(true);
       pauseYouTubeIframe(true);
     },
+    getDeckSnapshot,
+    getMp3Tracks: () => [...deckState.mp3Tracks],
+    getYouTubePresets: () => [...YT_PRESETS_LIST],
+    addMp3TrackToPersonalLibrary,
+    applyDeckMirrorFromCall,
+    refreshCallSyncBanner,
     startPomodoro,
     pausePomodoro,
     resetPomodoro,

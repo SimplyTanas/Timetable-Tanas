@@ -1,0 +1,237 @@
+@import url('https://fonts.googleapis.com/css2?family=Itim&family=Mali:ital,wght@0,400;0,600;0,700;1,400&display=swap');
+
+/* Preserve original MiroTalk translate.css rules */
+.skiptranslate iframe,
+.goog-te-banner-frame.skiptranslate,
+.VIpgJd-ZVi9od-aZ2wEe-wOHMyf,
+.VIpgJd-ZVi9od-aZ2wEe-OiiCO,
+#goog-gt-tt,
+#goog-gt-tt *,
+#goog-gt-vt,
+#goog-gt-vt * {
+    display: none !important;
+}
+
+#google_translate_element {
+    display: none !important;
+}
+
+/* ================================================================
+   Tanas Sketchy Notebook & Crayon Pastel Theme for MiroTalk P2P
+   ================================================================ */
+:root {
+    --font-sketchy: 'Mali', 'Itim', cursive, -apple-system, sans-serif;
+    --tanas-paper-dark: #1c1917;
+    --tanas-card-dark: #292524;
+    --tanas-dot-dark: #3f3935;
+    --tanas-line-light: #f5f5f4;
+    --tanas-ink-dark: #292524;
+    --body-bg: #1c1917;
+    --msger-bg: #1c1917;
+    --msger-private-bg: #24201e;
+    --navbar-bg: rgba(28, 25, 23, 0.86);
+    --select-bg: #292524;
+    --box-shadow: 3.5px 3.5px 0px #000000;
+}
+
+body,
+button,
+input,
+select,
+textarea,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+a,
+label,
+.videoPeerName,
+.swal2-popup,
+#myCurrentSessionTime {
+    font-family: var(--font-sketchy) !important;
+}
+
+html,
+body {
+    background-color: var(--tanas-paper-dark) !important;
+    background-image: radial-gradient(var(--tanas-dot-dark) 1.5px, transparent 1.5px) !important;
+    background-size: 22px 22px !important;
+}
+
+#videoMediaContainer,
+#videoPinMediaContainer {
+    background-color: transparent !important;
+}
+
+/* Video & Avatar Tiles -> Sketchy Dotted Card */
+.Camera,
+.Screen {
+    background-color: var(--tanas-card-dark) !important;
+    background-image: radial-gradient(rgba(245, 245, 244, 0.08) 1.15px, transparent 1.15px) !important;
+    background-size: 16px 16px !important;
+    border: 2px solid var(--tanas-line-light) !important;
+    border-radius: 18px 22px 16px 20px / 20px 16px 22px 18px !important;
+    box-shadow: 4px 4px 0px rgba(0, 0, 0, 0.65) !important;
+}
+
+/* Top Video Bar & Peer Name Badge */
+.navbar {
+    background: rgba(28, 25, 23, 0.78) !important;
+    border-bottom: 1.5px dashed rgba(245, 245, 244, 0.25) !important;
+}
+
+.navbar button {
+    background: #292524 !important;
+    border: 1.5px solid rgba(245, 245, 244, 0.65) !important;
+    border-radius: 11px !important;
+    box-shadow: 2px 2px 0px #000000 !important;
+    color: #f5f5f4 !important;
+}
+
+.navbar button:hover {
+    background: #fef08a !important;
+    color: #292524 !important;
+}
+
+.videoPeerName {
+    background: rgba(41, 37, 36, 0.92) !important;
+    border: 2px solid var(--tanas-line-light) !important;
+    border-radius: 12px 15px 12px 14px !important;
+    box-shadow: 2.5px 2.5px 0px #000000 !important;
+    color: #fef08a !important;
+    font-weight: 700 !important;
+    padding: 4px 10px !important;
+}
+
+.videoAvatarImage,
+img.videoAvatarImage {
+    border: 2.5px solid var(--tanas-line-light) !important;
+    box-shadow: 3px 3px 0px #000000 !important;
+}
+
+/* Floating Bottom Action Bar -> Hand-drawn Crayon Pill Bar */
+#bottomButtons {
+    padding: 8px 10px !important;
+    gap: 0.45rem !important;
+    border-radius: 20px !important;
+}
+
+#bottomButtons::before {
+    background: rgba(41, 37, 36, 0.94) !important;
+    border: 2px solid var(--tanas-line-light) !important;
+    border-radius: 20px !important;
+    box-shadow: 4px 4px 0px #000000 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+#bottomButtons > button,
+#bottomButtons .split-btn > button,
+#bottomButtons .split-btn .dropdown > button,
+#bottomButtons #exitDropdown > #leaveRoomBtn,
+#bottomButtons > .dropdown > button {
+    background-color: #fef3c7 !important;
+    border: 2px solid #1c1917 !important;
+    border-radius: 12px 14px 11px 13px !important;
+    box-shadow: 2px 2px 0px #000000 !important;
+    color: #1c1917 !important;
+    font-weight: 700 !important;
+    transition: transform 0.12s ease, box-shadow 0.12s ease !important;
+}
+
+#bottomButtons > button:hover,
+#bottomButtons .split-btn > button:hover,
+#bottomButtons .split-btn .dropdown > button:hover,
+#bottomButtons #exitDropdown > #leaveRoomBtn:hover,
+#bottomButtons > .dropdown > button:hover {
+    transform: translate(-1px, -1px) !important;
+    box-shadow: 3px 3px 0px #000000 !important;
+}
+
+/* Pastel Crayon Colors per Action */
+#bottomButtons #audioBtn,
+#bottomButtons #audioToggle {
+    background-color: #a5f3fc !important;
+}
+
+#bottomButtons #videoBtn,
+#bottomButtons #videoToggle {
+    background-color: #fed7aa !important;
+}
+
+#bottomButtons #screenShareBtn,
+#bottomButtons #swapCameraBtn {
+    background-color: #bae6fd !important;
+}
+
+#bottomButtons #myHandBtn,
+#bottomButtons #myHandReactionsBtn {
+    background-color: #fef08a !important;
+}
+
+#bottomButtons #chatRoomBtn {
+    background-color: #bbf7d0 !important;
+}
+
+#bottomButtons #participantsBtn,
+#bottomButtons #participantsActionsButton,
+#bottomButtons #participantViewButton {
+    background-color: #fbcfe8 !important;
+}
+
+#bottomButtons #whiteboardBtn,
+#bottomButtons #mySettingsBtn,
+#bottomButtons #extraBtn,
+#bottomButtons #settingsExtraToggle {
+    background-color: #e9d5ff !important;
+}
+
+/* Muted mic/cam keeps clear warning crayon highlight */
+#bottomButtons #audioBtn.fa-microphone-slash,
+#bottomButtons #videoBtn.fa-video-slash {
+    background-color: #fecdd3 !important;
+    color: #9f1239 !important;
+    border-color: #881337 !important;
+}
+
+#bottomButtons #exitDropdown > #leaveRoomBtn,
+#bottomButtons #leaveRoomBtn,
+#bottomButtons #exitBtn {
+    background-color: #fda4af !important;
+    color: #1c1917 !important;
+    border-color: #1c1917 !important;
+}
+
+/* Chat / Settings / Modals -> Sketchy Dark Box */
+#msger,
+#mySettings,
+.swal2-popup {
+    background-color: var(--tanas-card-dark) !important;
+    background-image: radial-gradient(var(--tanas-dot-dark) 1.2px, transparent 1.2px) !important;
+    background-size: 18px 18px !important;
+    border: 2.5px solid var(--tanas-line-light) !important;
+    border-radius: 20px !important;
+    box-shadow: 5px 5px 0px #000000 !important;
+    color: #f5f5f4 !important;
+}
+
+.msger-header,
+.msger-inputarea {
+    background: #1c1917 !important;
+    border-color: rgba(245, 245, 244, 0.25) !important;
+}
+
+/* Keep FontAwesome glyphs rendered cleanly */
+i[class*='fa-'],
+.fa,
+.fas,
+.far,
+.fab,
+.fa-solid,
+.fa-regular,
+.fa-brands {
+    font-family: 'Font Awesome 6 Free', 'Font Awesome 6 Brands', 'FontAwesome' !important;
+}
