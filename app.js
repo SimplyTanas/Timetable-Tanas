@@ -937,10 +937,10 @@ function cleanLegacyLabels() {
     }
     if (!state.hideStickers && !task.stickerRemoved && !task.iconUrl && !task.sketchyKey) {
       const def = DEFAULT_TASKS.find(d => d.id === task.id);
-      if (def && def.sketchyKey) {
-        task.sketchyKey = def.sketchyKey;
-        dirty = true;
-      }
+      task.sketchyKey = (def && def.sketchyKey)
+        ? def.sketchyKey
+        : suggestSketchyKeyForText(task.title, task.category || '');
+      dirty = true;
     }
   });
 
@@ -3412,6 +3412,8 @@ function setupEventListeners() {
             repeatWeekly: true,
             effectiveFrom: nextEffFrom
           });
+          if (!iconUrl && !sketchyKey) task.stickerRemoved = true;
+          else delete task.stickerRemoved;
         } else {
           if (wasRecurring) {
             task.completed = Boolean(task.completedDates && task.completedDates[chosenDate]);
@@ -3434,12 +3436,17 @@ function setupEventListeners() {
             date: chosenDate,
             repeatWeekly: false
           });
+          if (!iconUrl && !sketchyKey) task.stickerRemoved = true;
+          else delete task.stickerRemoved;
         }
         showToast('Đã cập nhật việc cần làm!');
       }
     } else {
       const baseNow = Date.now();
       const nextEffFrom = isValidDateStr(effectiveFromVal) ? effectiveFromVal : getWeekStartStr(chosenDate);
+      const createSketchyKey = (!sketchyKey && !iconUrl && !state.hideStickers)
+        ? suggestSketchyKeyForText(title, category || '')
+        : (sketchyKey || null);
       const newTask = isWeekly
         ? {
             id: 't_' + baseNow,
@@ -3451,7 +3458,7 @@ function setupEventListeners() {
             priority,
             notes,
             iconUrl: iconUrl || null,
-            sketchyKey: sketchyKey || null,
+            sketchyKey: createSketchyKey,
             youtubeUrl: youtubeUrl || '',
             remindMinutes,
             subtasks: cleanSubtasks.map(s => ({ ...s, done: false })),
@@ -3475,7 +3482,7 @@ function setupEventListeners() {
             priority,
             notes,
             iconUrl: iconUrl || null,
-            sketchyKey: sketchyKey || null,
+            sketchyKey: createSketchyKey,
             youtubeUrl: youtubeUrl || '',
             remindMinutes,
             subtasks: cleanSubtasks,
@@ -3498,6 +3505,9 @@ function setupEventListeners() {
     if (repeatTargets.length > 0) {
       const weekDates = getWeekDates(getWeekStartStr(chosenDate));
       const nextEffFrom = isValidDateStr(effectiveFromVal) ? effectiveFromVal : getWeekStartStr(chosenDate);
+      const cloneSketchyKey = (!sketchyKey && !iconUrl && !state.hideStickers)
+        ? suggestSketchyKeyForText(title, category || '')
+        : (sketchyKey || null);
       repeatTargets.forEach((targetBId, idx) => {
         const targetBoard = state.boards.find(b => b.id === targetBId);
         const mappedDate = getDateForBoardInWeek(targetBoard, weekDates) || chosenDate;
@@ -3516,7 +3526,7 @@ function setupEventListeners() {
           priority,
           notes,
           iconUrl: iconUrl || null,
-          sketchyKey: sketchyKey || null,
+          sketchyKey: cloneSketchyKey,
           youtubeUrl: youtubeUrl || '',
           remindMinutes,
           subtasks: clonedSubs,
@@ -4391,8 +4401,9 @@ function suggestSketchyKeyForText(text = '', category = '') {
   if (/calis|gym|tạ|thể hình|workout|tập ngực|tập chân|tập lưng|toàn thân/.test(s)) return 'dumbbell';
   if (/đá banh|bóng đá|soccer|football|futsal/.test(s)) return 'soccer';
   if (/chạy|thể dục|yoga|bơi|thể thao/.test(s)) return 'runner';
+  if (/xử lý ảnh|nhiếp ảnh|chụp ảnh/.test(s)) return 'image';
   if (/nckh|nghiên cứu|thí nghiệm|lab/.test(s)) return 'flask';
-  if (/xử lý ảnh|học máy|code|lập trình|web|python|ai|algorithm|đồ họa|thiết kế|máy tính|laptop/.test(s)) return 'code';
+  if (/học máy|code|lập trình|web|python|ai|algorithm|đồ họa|thiết kế|máy tính|laptop/.test(s)) return 'code';
   if (/họp|đi làm|công việc|dự án|báo cáo/.test(s)) return 'briefcase';
   if (/vẽ|sketch|mỹ thuật|tranh/.test(s)) return 'palette';
   if (/nhạc|podcast|piano|chill|nghe/.test(s)) return 'headphones';
@@ -4403,6 +4414,50 @@ function suggestSketchyKeyForText(text = '', category = '') {
   if (/mèo/.test(s)) return 'cat';
   if (/tiếng anh|anh văn|sách|truyện|đọc|ôn bài|ôn thi|học/.test(s)) return 'book';
   return 'rabbit';
+}
+
+function normalizeSketchyKey(rawKey, title = '', category = '') {
+  const k = typeof rawKey === 'string' ? rawKey.trim() : '';
+  const validNames = window.Sketchy && Array.isArray(window.Sketchy.names) ? window.Sketchy.names : null;
+  if (k && (!validNames || validNames.includes(k))) return k;
+  return suggestSketchyKeyForText(title, category);
+}
+
+function assignMissingSketchyIconsToAllTasks() {
+  const currentWeekStart = getWeekStartStr(state.cursorDate || getLocalDateStr());
+  let assignedCount = 0;
+  let activeCount = 0;
+
+  state.tasks.forEach(task => {
+    if (!task || typeof task !== 'object') return;
+    const isEnded = isValidDateStr(task.endedBefore) && task.endedBefore <= currentWeekStart;
+    if (isEnded) return;
+    activeCount++;
+
+    let taskUpdated = false;
+    if (task.stickerRemoved) {
+      delete task.stickerRemoved;
+      taskUpdated = true;
+    }
+    if (!task.iconUrl && !task.sketchyKey) {
+      task.sketchyKey = suggestSketchyKeyForText(task.title, task.category || '');
+      taskUpdated = true;
+    }
+    if (Array.isArray(task.revisions)) {
+      task.revisions.forEach(rev => {
+        if (!rev || typeof rev !== 'object') return;
+        if (!isValidDateStr(rev.untilDate) || rev.untilDate >= currentWeekStart) {
+          if (!rev.iconUrl && !rev.sketchyKey) {
+            rev.sketchyKey = suggestSketchyKeyForText(rev.title || task.title, rev.category || task.category || '');
+            taskUpdated = true;
+          }
+        }
+      });
+    }
+    if (taskUpdated) assignedCount++;
+  });
+
+  return { assignedCount, totalActive: activeCount };
 }
 
 function suggestStickerForText(text = '', category = '') {
@@ -4811,6 +4866,16 @@ window.ScheduleAPI = {
       task.sketchyKey = null;
       task.stickerRemoved = true;
       updatedFields.push('sticker');
+    } else if (typeof params.sketchyKey === 'string' && params.sketchyKey.trim()) {
+      task.iconUrl = null;
+      task.sketchyKey = normalizeSketchyKey(params.sketchyKey, task.title, task.category || '');
+      delete task.stickerRemoved;
+      updatedFields.push('sticker');
+    } else if (params.autoSticker === true) {
+      task.iconUrl = null;
+      task.sketchyKey = suggestSketchyKeyForText(task.title, task.category || '');
+      delete task.stickerRemoved;
+      updatedFields.push('sticker');
     }
     if (Array.isArray(params.subtasks)) {
       task.subtasks = params.subtasks.filter(Boolean).map((st, idx) => ({
@@ -4981,12 +5046,40 @@ window.ScheduleAPI = {
       renderAll();
       return { ok: true, action: 'disable_all', hidden: true };
     }
-    if (action === 'enable_all') {
+    if (action === 'enable_all' || action === 'assign_all') {
       state.hideStickers = false;
       localStorage.setItem(LS_KEYS.HIDE_STICKERS, '0');
+      const { assignedCount, totalActive } = assignMissingSketchyIconsToAllTasks();
       saveData();
       renderAll();
-      return { ok: true, action: 'enable_all', hidden: false };
+      return { ok: true, action, hidden: false, assignedCount, totalActive };
+    }
+    if (action === 'add_to_task') {
+      const candidates = resolveAITaskCandidates(params);
+      if (!candidates.length) {
+        return { ok: false, error: `Không tìm thấy công việc phù hợp với "${params.query || params.taskId || ''}" để gắn icon.` };
+      }
+      const target = candidates[0];
+      const task = target.task;
+      const contextDate = target.dateStr || state.cursorDate || getLocalDateStr();
+      maybeSnapshotRecurringRevision(task, contextDate);
+      if (state.hideStickers) {
+        state.hideStickers = false;
+        localStorage.setItem(LS_KEYS.HIDE_STICKERS, '0');
+      }
+      task.iconUrl = null;
+      delete task.stickerRemoved;
+      task.sketchyKey = normalizeSketchyKey(params.sketchyKey, target.viewTask.title, target.viewTask.category || '');
+      saveData();
+      renderAll();
+      return {
+        ok: true,
+        action: 'add_to_task',
+        taskId: task.id,
+        sketchyKey: task.sketchyKey,
+        title: target.viewTask.title,
+        boardTitle: target.board ? target.board.title : ''
+      };
     }
     if (action === 'remove_from_task') {
       const candidates = resolveAITaskCandidates(params);

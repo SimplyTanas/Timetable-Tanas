@@ -1590,6 +1590,7 @@
           category: { type: 'string', description: 'Danh mục mới.' },
           priority: { type: 'string', enum: ['high', 'medium', 'low'], description: 'Mức ưu tiên mới.' },
           youtubeUrl: { type: 'string', description: 'Link YouTube mới (hoặc "" để bỏ).' },
+          sketchyKey: { type: 'string', description: 'Đổi hoặc thêm icon vẽ tay Sketchy cho việc này (ví dụ: dumbbell, soccer, runner, code, image, flask, book, briefcase, palette, headphones, coffee, food, gamepad, cat, rabbit, sun, pencil).' },
           removeSticker: { type: 'boolean', description: 'True để xóa hình sticker/icon khỏi công việc này.' },
           completed: { type: 'boolean', description: 'True để đánh dấu xong, false để bỏ đánh dấu xong.' },
           repeatWeekly: { type: 'boolean', description: 'Bật/tắt lặp lại hàng tuần.' },
@@ -1628,13 +1629,14 @@
     },
     {
       name: 'manage_stickers',
-      description: 'Bật, tắt hoặc xóa hình sticker/icon hiển thị trên các thẻ công việc (hình thỏ, hoạt hình, icon minh họa cạnh tên việc). Dùng NGAY tool này khi người dùng nói "tắt sticker đi", "ẩn sticker", "bỏ hết sticker", "bật lại sticker", hoặc xóa sticker khỏi 1 việc cụ thể.',
+      description: 'Bật, tắt, tự động thêm/gắn icon vẽ tay Sketchy hoặc xóa sticker/icon hiển thị trên các thẻ công việc. Dùng NGAY tool này khi người dùng nói "thêm icon cho tất cả", "gắn icon cho mọi việc", "tắt sticker đi", "bỏ hết sticker", "bật lại sticker", "thêm icon cho X", hoặc xóa sticker khỏi 1 việc cụ thể.',
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['disable_all', 'enable_all', 'remove_from_task'], description: '"disable_all" để tắt/ẩn toàn bộ sticker trên tất cả các thẻ việc (kể cả việc mới thêm); "enable_all" để bật lại hiển thị sticker; "remove_from_task" để chỉ xóa sticker của 1 công việc.' },
-          taskId: { type: 'string', description: 'ID công việc cần bỏ sticker (chỉ dùng khi action="remove_from_task").' },
-          query: { type: 'string', description: 'Tên công việc cần bỏ sticker (dùng khi action="remove_from_task" nếu chưa có taskId).' },
+          action: { type: 'string', enum: ['assign_all', 'enable_all', 'disable_all', 'add_to_task', 'remove_from_task'], description: '"assign_all" hoặc "enable_all" để bật hiển thị và tự động gắn icon vẽ tay Sketchy phù hợp cho TẤT CẢ các thẻ công việc còn đang thiếu icon; "disable_all" để tắt/ẩn toàn bộ sticker; "add_to_task" để gắn hoặc đổi icon cho 1 công việc; "remove_from_task" để chỉ xóa sticker của 1 công việc.' },
+          sketchyKey: { type: 'string', description: 'Tên icon vẽ tay Sketchy muốn gắn (chỉ dùng khi action="add_to_task", nếu bỏ trống sẽ tự chọn theo tên việc): dumbbell, soccer, runner, code, image, flask, book, briefcase, palette, headphones, coffee, food, gamepad, cat, rabbit, sun, pencil.' },
+          taskId: { type: 'string', description: 'ID công việc cần thêm/bỏ sticker (chỉ dùng khi action="add_to_task" hoặc "remove_from_task").' },
+          query: { type: 'string', description: 'Tên công việc cần thêm/bỏ sticker (dùng khi action="add_to_task" hoặc "remove_from_task" nếu chưa có taskId).' },
           board: { type: 'string', description: 'Bảng/thứ của công việc (tùy chọn).' },
           date: { type: 'string', description: 'Ngày YYYY-MM-DD (tùy chọn).' }
         },
@@ -1810,7 +1812,7 @@
       '- KHI NGƯỜI DÙNG GỬI ẢNH (thời khóa biểu, bài tập, ảnh chụp màn hình): hãy đọc kỹ nội dung trong ảnh và thực hiện yêu cầu (lên lịch, sửa lịch, giải đáp...).',
       '- THÊM/SỬA/XÓA GHI CHÚ, ĐỔI TÊN, ĐỔI GIỜ, CHUYỂN NGÀY/THỨ cho một việc ĐÃ CÓ SẴN trong danh sách trên: BẮT BUỘC gọi `update_task` (truyền đúng `taskId` từ danh sách nếu thấy, hoặc `query` + `board`/`date`). TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để tạo thêm thẻ trùng lặp.',
       '- XÓA / HỦY / BỎ một công việc hoặc ghi chú (bao gồm "xóa cái bạn vừa thêm"): BẮT BUỘC gọi `delete_task` (truyền `taskId` hoặc `query` + `board`/`date`). Nếu người dùng chỉ muốn TẠM HỦY / NGHỈ RIÊNG TRONG TUẦN NÀY (tuần sau vẫn giữ), truyền `scope: "single_occurrence"`. TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để xóa.',
-      '- TẮT / ẨN / BỎ STICKER hoặc HÌNH MINH HỌA trên thẻ công việc ("tắt sticker đi", "bỏ hết sticker", "bỏ hình ở Tập Calis"): BẮT BUỘC gọi `manage_stickers` (`action: "disable_all"` để tắt tất cả, `"enable_all"` để bật lại, hoặc `"remove_from_task"` cho 1 việc). TUYỆT ĐỐI KHÔNG nói đã tắt sticker nếu chưa gọi tool thành công!',
+      '- BẬT / THÊM / TẮT / BỎ STICKER hoặc ICON MINH HỌA trên thẻ công việc ("thêm icon cho tất cả", "gắn icon cho các việc còn lại", "tắt sticker đi", "bỏ hết sticker", "bật lại sticker", "thêm icon cho X", "bỏ hình ở Tập Calis"): BẮT BUỘC gọi `manage_stickers` (`action: "assign_all"` hoặc `"enable_all"` để bật & tự động gắn icon vẽ tay cho tất cả các việc còn thiếu; `"disable_all"` để tắt tất cả; `"add_to_task"` hoặc `"remove_from_task"` cho 1 việc). TUYỆT ĐỐI KHÔNG nói đã thêm/tắt sticker nếu chưa gọi tool thành công!',
       '- ĐÁNH DẤU XONG / BỎ XONG: gọi `complete_task` hoặc `update_task`.',
       '- MỞ NHẠC / ĐỔI BÀI / MP3 / YOUTUBE: gọi `control_music` (`play_ambient`, `play_mp3`, `play_youtube` với `searchQuery`, hoặc `next` / `prev` / `pause` / `resume`).',
       '- BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
@@ -1946,9 +1948,13 @@
         window.TanasAuth?.queueRemoteSave?.();
         const label = res.action === 'disable_all'
           ? 'Đã tắt toàn bộ sticker trên các thẻ công việc'
-          : (res.action === 'enable_all'
-            ? 'Đã bật lại sticker trên các thẻ công việc'
-            : `Đã bỏ sticker khỏi "${res.title}"`);
+          : ((res.action === 'enable_all' || res.action === 'assign_all')
+            ? (res.assignedCount > 0
+              ? `Đã bật và tự gắn icon vẽ tay Sketchy cho ${res.assignedCount} việc còn thiếu`
+              : 'Đã bật lại sticker trên các thẻ công việc')
+            : (res.action === 'add_to_task'
+              ? `Đã gắn icon Sketchy (${res.sketchyKey}) cho "${res.title}"`
+              : `Đã bỏ sticker khỏi "${res.title}"`));
         return { ...res, actionLabel: label };
       }
       case 'control_music': {
