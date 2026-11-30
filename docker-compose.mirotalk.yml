@@ -1,0 +1,20 @@
+services:
+  mirotalk-p2p:
+    image: mirotalk/p2p:latest
+    container_name: mirotalk-p2p
+    restart: unless-stopped
+    ports:
+      - "3010:3000"
+    env_file:
+      - .env.mirotalk
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - TRUST_PROXY=true
+      - HOST_PROTECTED=false
+      - HOST_USER_AUTH=false
+      - CORS_ORIGIN="*"
+      - CORS_METHODS=["GET","POST","OPTIONS"]
+      - STATS_ENABLED=false
+      - STUN_SERVER_ENABLED=true
+      - STUN_SERVER_URL=stun:stun.l.google.com:19302

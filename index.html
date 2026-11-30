@@ -30,7 +30,7 @@
   </script>
   <!-- html2canvas for 1-image export -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=20261130-23">
+  <link rel="stylesheet" href="style.css?v=20261201-1">
 </head>
 <body class="transition-colors duration-200">
 
@@ -96,6 +96,13 @@
         <button id="btn-toggle-music-widget" class="btn-cute bg-emerald-200 hover:bg-emerald-300 text-stone-900 text-xs px-2.5 py-1.5" title="Góc Nhạc &amp; YouTube">
           <span data-sketchy="headphones" data-size="16" data-accent="#fef08a"></span>
           <span class="md:hidden xl:inline">Nhạc</span>
+        </button>
+
+        <!-- Group / Private Call Tag (MiroTalk P2P & Synced Music) -->
+        <button id="btn-open-call-modal" class="btn-cute bg-cyan-200 hover:bg-cyan-300 text-stone-900 text-xs sm:text-sm px-2.5 py-1.5 shadow-[2px_2px_0px_#292524] relative" title="Call Nhóm / Call Riêng (MiroTalk P2P &amp; Nghe nhạc đồng bộ)">
+          <span data-sketchy="phone" data-size="16" data-accent="#a5f3fc"></span>
+          <span class="font-black">Call</span>
+          <span id="call-header-badge" class="hidden inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none border border-stone-900">0</span>
         </button>
 
         <!-- Pomodoro Timer Toggle -->
@@ -1468,16 +1475,328 @@
     </div>
   </div>
 
+  <!-- Incoming Private / Group Call Banner -->
+  <div id="call-incoming-banner" class="hidden fixed top-20 right-3 left-3 sm:left-auto sm:w-96 z-[58] sketch-box bg-gradient-to-br from-cyan-50 via-white to-rose-50 dark:from-stone-900 dark:via-stone-900 dark:to-cyan-950 p-3.5 shadow-[4px_4px_0px_#292524] border-2 border-stone-800 dark:border-stone-200">
+    <div class="flex items-start gap-3">
+      <div class="w-10 h-10 rounded-xl bg-cyan-300 border-2 border-stone-800 flex items-center justify-center flex-shrink-0 animate-bounce">
+        <span data-sketchy="phone" data-size="20" data-accent="#fef08a"></span>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-[11px] font-black uppercase tracking-wide text-rose-600 dark:text-rose-400">Cuộc gọi đến (MiroTalk P2P)</div>
+        <div id="call-incoming-title" class="font-black text-sm text-stone-800 dark:text-stone-100 truncate">Có người đang gọi cho bạn</div>
+        <div id="call-incoming-sub" class="text-xs font-semibold text-stone-600 dark:text-stone-300 truncate mt-0.5"></div>
+        <div class="flex items-center gap-2 mt-2.5">
+          <button type="button" id="btn-call-incoming-accept" class="btn-cute bg-emerald-300 hover:bg-emerald-400 text-stone-900 px-3 py-1 text-xs font-black flex-1 justify-center">Nghe máy</button>
+          <button type="button" id="btn-call-incoming-decline" class="btn-cute bg-rose-200 hover:bg-rose-300 text-stone-900 px-3 py-1 text-xs font-black justify-center">Từ chối</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Call Mini Bar (when Call modal is minimized while call stays active) -->
+  <div id="call-mini-bar" class="hidden fixed bottom-3 left-3 sm:left-auto sm:right-4 z-[46] sketch-box bg-cyan-100 dark:bg-stone-900 px-3 py-2 flex items-center gap-2.5 max-w-[calc(100vw-1.5rem)] sm:max-w-md shadow-[3px_3px_0px_#292524]">
+    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse flex-shrink-0"></span>
+    <div class="min-w-0 flex-1">
+      <div id="call-mini-title" class="text-xs font-black text-stone-800 dark:text-stone-100 truncate">Đang trong phòng Call</div>
+      <div id="call-mini-sub" class="text-[10px] font-bold text-stone-600 dark:text-stone-400 truncate">MiroTalk P2P · Nghe nhạc chung</div>
+    </div>
+    <button type="button" id="btn-call-mini-mute" class="btn-cute bg-white dark:bg-stone-800 text-stone-800 dark:text-stone-200 px-2 py-1 text-[11px] font-black" title="Tắt/Mở tiếng nhạc trên máy mình">Loa</button>
+    <button type="button" id="btn-call-mini-restore" class="btn-cute bg-cyan-300 hover:bg-cyan-400 text-stone-900 px-2.5 py-1 text-[11px] font-black">Mở Call</button>
+    <button type="button" id="btn-call-mini-leave" class="btn-cute bg-rose-300 hover:bg-rose-400 text-stone-900 px-2 py-1 text-[11px] font-black">Rời</button>
+  </div>
+
+  <!-- Modal: MiroTalk P2P Group / Private Call & Synced Local Music -->
+  <div id="modal-call" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-stone-900/65 backdrop-blur-xs p-2 sm:p-4">
+    <div class="sketch-box bg-white dark:bg-stone-900 w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
+      <!-- Header -->
+      <div class="drag-window-handle px-4 py-2.5 bg-cyan-100 dark:bg-cyan-950/60 border-b-2 border-stone-800 dark:border-stone-200 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span data-sketchy="phone" data-size="20" data-accent="#a5f3fc"></span>
+          <div class="min-w-0">
+            <h2 class="text-sm sm:text-base font-black text-stone-800 dark:text-stone-100 truncate">
+              Call Nhóm &amp; Call Riêng · MiroTalk P2P
+            </h2>
+            <p id="call-header-sub" class="text-[11px] font-semibold text-stone-600 dark:text-stone-300 truncate">
+              Tự host: call.tanasserver.pp.ua · Dự phòng tự động sau 3s: p2p.mirotalk.com
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 flex-shrink-0">
+          <button type="button" id="btn-call-minimize" class="hidden btn-cute bg-amber-200 hover:bg-amber-300 text-stone-900 px-2.5 py-1 text-xs font-black" title="Thu gọn để xem thời gian biểu mà vẫn giữ cuộc gọi">
+            Thu gọn
+          </button>
+          <button type="button" id="btn-call-leave" class="hidden btn-cute bg-rose-300 hover:bg-rose-400 text-stone-900 px-2.5 py-1 text-xs font-black">
+            Rời phòng
+          </button>
+          <button type="button" id="btn-call-close" class="w-8 h-8 rounded-full border-2 border-stone-800 bg-white hover:bg-rose-200 text-stone-900 font-black flex items-center justify-center transition">✕</button>
+        </div>
+      </div>
+
+      <!-- VIEW 1: Lobby (Active Public Groups + Quick Join + Create Group/Private Room) -->
+      <div id="call-lobby-view" class="flex-1 overflow-y-auto p-3 sm:p-4">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- Left: Active Public Group Rooms & Incoming Invites -->
+          <div class="lg:col-span-7 space-y-3">
+            <!-- Quick Join by Code / Link -->
+            <div class="p-3 rounded-2xl border-2 border-stone-800 dark:border-stone-400 bg-stone-50 dark:bg-stone-800/70 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-black text-stone-800 dark:text-stone-100">Vào phòng bằng mã hoặc link mời</span>
+                <button type="button" id="btn-call-refresh-lobby" class="px-2.5 py-1 rounded-lg border border-stone-400 dark:border-stone-500 bg-white dark:bg-stone-900 text-[11px] font-black text-stone-700 dark:text-stone-200 hover:bg-cyan-50 dark:hover:bg-stone-700 transition">Làm mới</button>
+              </div>
+              <div class="flex gap-2">
+                <input type="text" id="input-call-join-code" placeholder="Nhập mã phòng (vd: ROOM12) hoặc dán link..." class="flex-1 px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-cyan-400">
+                <button type="button" id="btn-call-join-code" class="btn-cute bg-cyan-300 hover:bg-cyan-400 text-stone-900 px-3.5 py-1.5 text-xs font-black flex-shrink-0">Vào ngay</button>
+              </div>
+            </div>
+
+            <!-- Incoming Private / Direct Invites -->
+            <div id="call-invites-section" class="hidden p-3 rounded-2xl border-2 border-rose-500 bg-rose-50/80 dark:bg-rose-950/40 space-y-2">
+              <div class="text-xs font-black text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                <span data-sketchy="bell" data-size="15" data-accent="#fda4af"></span>
+                <span>Lời mời Call Riêng dành cho bạn</span>
+              </div>
+              <div id="call-invites-list" class="space-y-2"></div>
+            </div>
+
+            <!-- Active Public Groups -->
+            <div class="p-3 rounded-2xl border-2 border-stone-800 dark:border-stone-400 bg-white dark:bg-stone-900 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 font-black text-xs sm:text-sm text-stone-800 dark:text-stone-100">
+                  <span data-sketchy="users" data-size="17" data-accent="#a5f3fc"></span>
+                  <span>Những nhóm đang Call công khai</span>
+                </div>
+                <span id="call-public-count-pill" class="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border border-emerald-400 text-[10px] font-black">0 nhóm</span>
+              </div>
+              <div id="call-public-rooms-list" class="space-y-2"></div>
+            </div>
+
+            <!-- My Active / Recently Created Unlisted & Private Rooms -->
+            <div id="call-my-rooms-section" class="hidden p-3 rounded-2xl border-2 border-dashed border-stone-400 dark:border-stone-600 bg-stone-50/70 dark:bg-stone-800/50 space-y-2">
+              <div class="text-xs font-black text-stone-700 dark:text-stone-200">Phòng riêng / kín của bạn đang mở</div>
+              <div id="call-my-rooms-list" class="space-y-2"></div>
+            </div>
+          </div>
+
+          <!-- Right: Create Group Call or Private 1-1 Call -->
+          <div class="lg:col-span-5">
+            <form id="form-call-create" class="p-3.5 rounded-2xl border-2 border-stone-800 dark:border-stone-300 bg-amber-50/70 dark:bg-stone-800/80 space-y-3">
+              <div class="font-black text-xs sm:text-sm text-stone-800 dark:text-stone-100">Tạo phòng Call mới</div>
+
+              <!-- Call Mode Switch -->
+              <div class="grid grid-cols-2 gap-1.5 bg-stone-200/80 dark:bg-stone-900 p-1 rounded-xl border border-stone-400 dark:border-stone-600">
+                <button type="button" data-call-create-type="group" class="btn-call-create-type px-2.5 py-1.5 rounded-lg text-xs font-black bg-cyan-300 text-stone-900 border border-stone-800 shadow-[1.5px_1.5px_0px_#292524] transition">Call Nhóm</button>
+                <button type="button" data-call-create-type="private" class="btn-call-create-type px-2.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 dark:text-stone-300 transition">Call Riêng 1-1</button>
+              </div>
+
+              <div>
+                <label for="input-call-display-name" class="block text-[11px] font-bold text-stone-600 dark:text-stone-300 mb-1">Tên hiển thị của bạn</label>
+                <input type="text" id="input-call-display-name" maxlength="60" placeholder="Ví dụ: Tanas" class="w-full px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-bold focus:outline-none">
+              </div>
+
+              <div>
+                <label for="input-call-title" class="block text-[11px] font-bold text-stone-600 dark:text-stone-300 mb-1">Tên phòng / Chủ đề call</label>
+                <input type="text" id="input-call-title" maxlength="90" placeholder="Ví dụ: Học nhóm buổi tối / Call cùng bạn..." class="w-full px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-bold focus:outline-none">
+              </div>
+
+              <!-- Visibility (only for Group Call) -->
+              <div id="call-visibility-wrap">
+                <label for="select-call-visibility" class="block text-[11px] font-bold text-stone-600 dark:text-stone-300 mb-1">Hiển thị phòng nhóm</label>
+                <select id="select-call-visibility" class="w-full px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-bold">
+                  <option value="public">Công khai (ai mở Call cũng thấy &amp; vào được)</option>
+                  <option value="unlisted">Riêng tư (chỉ người có mã hoặc link mời mới vào)</option>
+                </select>
+              </div>
+
+              <!-- Target Peer Picker (only for Private 1-1 Call) -->
+              <div id="call-private-target-wrap" class="hidden space-y-2">
+                <div class="flex items-center justify-between">
+                  <label for="select-call-target-user" class="text-[11px] font-bold text-stone-600 dark:text-stone-300">Gọi riêng tới tài khoản trên web</label>
+                  <span id="call-peers-hint" class="text-[10px] font-semibold text-stone-500">Hoặc gửi link mời</span>
+                </div>
+                <select id="select-call-target-user" class="w-full px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-bold">
+                  <option value="">-- Tạo phòng riêng &amp; chép link mời --</option>
+                </select>
+              </div>
+
+              <!-- Link to Timetable Task (optional) -->
+              <div>
+                <label for="select-call-task" class="block text-[11px] font-bold text-stone-600 dark:text-stone-300 mb-1">Gắn với lịch / công việc (tùy chọn)</label>
+                <select id="select-call-task" class="w-full px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-bold">
+                  <option value="">-- Không gắn lịch cụ thể --</option>
+                </select>
+              </div>
+
+              <!-- MiroTalk Server Mode -->
+              <div>
+                <label for="select-call-server-mode" class="block text-[11px] font-bold text-stone-600 dark:text-stone-300 mb-1">Máy chủ MiroTalk P2P</label>
+                <select id="select-call-server-mode" class="w-full px-3 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-bold">
+                  <option value="self">Ưu tiên Tự host (call.tanasserver.pp.ua · tự chuyển nếu lỗi &gt; 3s)</option>
+                  <option value="fallback">Dùng Dự phòng (p2p.mirotalk.com)</option>
+                </select>
+              </div>
+
+              <label class="flex items-center gap-2 text-xs font-bold text-stone-700 dark:text-stone-200 cursor-pointer">
+                <input type="checkbox" id="check-call-host-music" class="w-4 h-4 rounded border-stone-800 text-cyan-500">
+                <span>Chỉ chủ phòng được đổi/chỉnh nhạc chung</span>
+              </label>
+
+              <button type="submit" id="btn-call-create" class="btn-cute w-full justify-center bg-pink-400 hover:bg-pink-500 text-stone-950 py-2 text-xs sm:text-sm font-black shadow-[3px_3px_0px_#292524]">
+                <span data-sketchy="phone" data-size="16" data-accent="#fef08a"></span>
+                <span id="call-create-btn-label">Bắt đầu Call Nhóm ngay</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 2: Active Call Room (MiroTalk P2P Iframe + Client-Side Synced Music) -->
+      <div id="call-room-view" class="hidden flex-1 flex flex-col min-h-0 overflow-y-auto p-2.5 sm:p-3.5 gap-2.5">
+        <!-- Room Control & Server Sync Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2 border-dashed border-stone-300 dark:border-stone-700">
+          <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span id="call-active-type-badge" class="px-2 py-0.5 rounded-lg bg-cyan-200 text-stone-900 border border-stone-800 text-[10px] font-black">Nhóm</span>
+            <h3 id="call-active-title" class="font-black text-xs sm:text-sm text-stone-800 dark:text-stone-100 truncate max-w-[200px] sm:max-w-xs">Phòng Call</h3>
+            <span id="call-active-code-chip" class="px-2 py-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 border border-stone-400 dark:border-stone-600 font-mono text-[11px] font-black text-stone-700 dark:text-stone-200">------</span>
+            <button type="button" id="btn-call-copy-link" class="px-2 py-0.5 rounded-lg bg-pink-100 hover:bg-pink-200 dark:bg-pink-950/60 text-pink-800 dark:text-pink-200 border border-pink-400 text-[10px] font-black transition">Chép link</button>
+            <div id="call-participants-list" class="flex flex-wrap items-center gap-1 text-[10px] font-bold text-stone-600 dark:text-stone-300"></div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span id="call-server-status-pill" class="px-2.5 py-1 rounded-xl border border-stone-700 dark:border-stone-400 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 text-[10px] font-black">Tự host</span>
+            <button type="button" id="btn-call-switch-server" class="btn-cute bg-amber-200 hover:bg-amber-300 text-stone-900 px-2.5 py-1 text-[11px] font-black" title="Chuyển máy chủ MiroTalk và đồng bộ cho cả phòng">
+              Chuyển Dự phòng
+            </button>
+            <a id="btn-call-open-external" href="#" target="_blank" rel="noopener noreferrer" class="btn-cute bg-white dark:bg-stone-800 text-stone-800 dark:text-stone-200 px-2 py-1 text-[11px] font-bold">Mở tab mới</a>
+          </div>
+        </div>
+
+        <!-- Split Workspace: MiroTalk Embed + Client-Side Synced Music -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0">
+          <!-- Left: MiroTalk P2P Frame -->
+          <div class="lg:col-span-8 flex flex-col gap-2 min-h-[320px] sm:min-h-[430px]">
+            <div id="call-fallback-banner" class="hidden px-3 py-1.5 rounded-xl border border-amber-500 bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center justify-between gap-2">
+              <span id="call-fallback-text">Máy chủ tự host không phản hồi trong 3s — đã tự chuyển sang p2p.mirotalk.com</span>
+              <button type="button" id="btn-call-retry-self" class="px-2 py-0.5 rounded-lg bg-white dark:bg-stone-800 border border-stone-700 text-[10px] font-black flex-shrink-0">Thử lại Tự host</button>
+            </div>
+            <div id="call-iframe-container" class="relative flex-1 rounded-2xl border-2 border-stone-800 dark:border-stone-300 overflow-hidden bg-stone-950 min-h-[320px] sm:min-h-[420px]">
+              <div id="call-probe-overlay" class="hidden absolute inset-0 z-10 bg-stone-950/90 text-white flex flex-col items-center justify-center p-4 text-center gap-2">
+                <div class="w-8 h-8 border-4 border-cyan-300 border-t-transparent rounded-full animate-spin"></div>
+                <div id="call-probe-text" class="text-xs sm:text-sm font-black">Đang kết nối MiroTalk P2P (kiểm tra tự host tối đa 3 giây)...</div>
+              </div>
+              <iframe id="call-mirotalk-iframe" class="w-full h-full min-h-[320px] sm:min-h-[420px] border-0 bg-stone-950" allow="camera; microphone; display-capture; fullscreen; clipboard-write; speaker-selection; autoplay; picture-in-picture; screen-wake-lock" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+            </div>
+          </div>
+
+          <!-- Right: Client-Side Synced Music Panel -->
+          <div class="lg:col-span-4 flex flex-col gap-2.5 p-3 rounded-2xl border-2 border-stone-800 dark:border-stone-400 bg-amber-50/70 dark:bg-stone-800/80">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5 font-black text-xs sm:text-sm text-stone-800 dark:text-stone-100">
+                  <span data-sketchy="headphones" data-size="16" data-accent="#fef08a"></span>
+                  <span>Nghe Nhạc Chung Đồng Bộ</span>
+                </div>
+                <p class="text-[10px] font-semibold text-stone-500 dark:text-stone-400">Phát trực tiếp trên máy bạn · Server chỉ gửi mốc giờ</p>
+              </div>
+              <span id="call-music-sync-badge" class="px-2 py-0.5 rounded-full bg-stone-200 dark:bg-stone-700 text-[10px] font-black text-stone-700 dark:text-stone-200 flex-shrink-0">Chờ phát</span>
+            </div>
+
+            <!-- Host-only Lock Switch -->
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/90 dark:bg-stone-900 border border-stone-300 dark:border-stone-600">
+              <label class="flex items-center gap-1.5 text-[11px] font-bold text-stone-700 dark:text-stone-200 cursor-pointer">
+                <input type="checkbox" id="call-music-host-lock" class="w-3.5 h-3.5 rounded border-stone-700 text-amber-500">
+                <span>Chỉ chủ phòng chỉnh nhạc</span>
+              </label>
+              <span id="call-music-lock-status" class="text-[10px] font-black text-emerald-700 dark:text-emerald-300">Mọi người cùng chỉnh</span>
+            </div>
+
+            <!-- Now Playing & Compact Player Stage -->
+            <div class="p-2.5 rounded-xl bg-white dark:bg-stone-900 border-2 border-stone-800 dark:border-stone-500 space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div id="call-music-now-title" class="text-xs font-black text-stone-800 dark:text-stone-100 truncate">Chưa chọn bài nhạc chung</div>
+                  <div id="call-music-updated-by" class="text-[10px] font-semibold text-stone-500 dark:text-stone-400 truncate">Chọn YouTube, MP3 hoặc Chill bên dưới</div>
+                </div>
+                <button type="button" id="btn-call-music-toggle-video" class="hidden px-2 py-0.5 rounded-lg border border-stone-400 text-[10px] font-black text-stone-700 dark:text-stone-200">Ẩn video</button>
+              </div>
+
+              <!-- Local YouTube Embed Container & Hidden MP3 Audio -->
+              <div id="call-synced-yt-wrap" class="hidden rounded-xl overflow-hidden border border-stone-300 dark:border-stone-700 bg-black aspect-video max-h-36 w-full">
+                <div id="call-synced-yt-container" class="w-full h-full"></div>
+              </div>
+              <audio id="call-synced-mp3-audio" preload="auto" crossorigin="anonymous" class="hidden"></audio>
+
+              <!-- Shared Seek Bar & Transport -->
+              <div class="space-y-1">
+                <input type="range" id="call-music-seek" min="0" max="100" value="0" class="w-full accent-pink-500 cursor-pointer h-1.5">
+                <div class="flex items-center justify-between text-[10px] font-mono font-bold text-stone-500 dark:text-stone-400">
+                  <span id="call-music-time-cur">00:00</span>
+                  <span id="call-music-time-dur">00:00</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="btn-call-music-playpause" class="btn-cute flex-1 justify-center bg-pink-300 hover:bg-pink-400 text-stone-900 py-1 text-xs font-black">Phát chung</button>
+                <button type="button" id="btn-call-music-resync" class="btn-cute bg-cyan-200 hover:bg-cyan-300 text-stone-900 px-2.5 py-1 text-xs font-black" title="Đồng bộ lại đúng giây với phòng">Đồng bộ</button>
+              </div>
+            </div>
+
+            <!-- Personal Volume & Mute (Local Only) -->
+            <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/90 dark:bg-stone-900 border border-stone-300 dark:border-stone-600">
+              <button type="button" id="btn-call-local-mute" class="px-2 py-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 border border-stone-400 text-[10px] font-black text-stone-800 dark:text-stone-200 flex-shrink-0">Loa: Bật</button>
+              <input type="range" id="call-local-volume" min="0" max="100" value="55" class="flex-1 accent-emerald-500 cursor-pointer h-1.5" title="Âm lượng riêng trên máy bạn">
+              <span id="call-local-volume-pct" class="text-[10px] font-mono font-black w-8 text-right text-stone-700 dark:text-stone-200">55%</span>
+            </div>
+
+            <!-- Music Source Selector Tabs -->
+            <div class="grid grid-cols-3 gap-1 bg-stone-200/80 dark:bg-stone-900 p-1 rounded-xl border border-stone-400 dark:border-stone-600" role="tablist">
+              <button type="button" data-call-music-tab="youtube" class="btn-call-music-tab px-2 py-1 rounded-lg text-[11px] font-black bg-pink-200 text-stone-900 border border-stone-800">YouTube</button>
+              <button type="button" data-call-music-tab="mp3" class="btn-call-music-tab px-2 py-1 rounded-lg text-[11px] font-bold text-stone-600 dark:text-stone-300">MP3 Link</button>
+              <button type="button" data-call-music-tab="ambient" class="btn-call-music-tab px-2 py-1 rounded-lg text-[11px] font-bold text-stone-600 dark:text-stone-300">Chill</button>
+            </div>
+
+            <!-- Tab: YouTube Search / URL -->
+            <div id="call-music-panel-youtube" class="space-y-2">
+              <div class="flex gap-1.5">
+                <input type="text" id="input-call-yt" placeholder="Tìm bài hát hoặc dán link YouTube..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-semibold focus:outline-none">
+                <button type="button" id="btn-call-yt-search" class="btn-cute bg-indigo-200 hover:bg-indigo-300 text-stone-900 px-2.5 py-1 text-[11px] font-black flex-shrink-0">Tìm</button>
+                <button type="button" id="btn-call-yt-play" class="btn-cute bg-rose-300 hover:bg-rose-400 text-stone-900 px-2.5 py-1 text-[11px] font-black flex-shrink-0">Phát</button>
+              </div>
+              <div id="call-yt-results" class="max-h-36 overflow-y-auto space-y-1"></div>
+            </div>
+
+            <!-- Tab: Direct MP3 / Audio URL -->
+            <div id="call-music-panel-mp3" class="hidden space-y-2">
+              <input type="text" id="input-call-mp3-url" placeholder="Dán link file .mp3 / stream audio (HTTPS)..." class="w-full px-2.5 py-1.5 rounded-xl border-2 border-stone-800 dark:border-stone-500 bg-white dark:bg-stone-900 text-xs font-semibold focus:outline-none">
+              <div class="flex gap-1.5">
+                <input type="text" id="input-call-mp3-title" placeholder="Tên bài hát (tùy chọn)" class="flex-1 px-2.5 py-1.5 rounded-xl border border-stone-400 dark:border-stone-600 bg-white dark:bg-stone-900 text-xs font-semibold focus:outline-none">
+                <button type="button" id="btn-call-mp3-play" class="btn-cute bg-emerald-300 hover:bg-emerald-400 text-stone-900 px-3 py-1 text-[11px] font-black">Phát MP3</button>
+              </div>
+            </div>
+
+            <!-- Tab: Ambient Local Synth -->
+            <div id="call-music-panel-ambient" class="hidden grid grid-cols-2 gap-1.5">
+              <button type="button" data-call-ambient="lofi" class="btn-call-ambient btn-cute bg-purple-100 hover:bg-purple-200 text-stone-900 px-2.5 py-2 text-[11px] font-black justify-center">Lofi Piano</button>
+              <button type="button" data-call-ambient="rain" class="btn-call-ambient btn-cute bg-sky-100 hover:bg-sky-200 text-stone-900 px-2.5 py-2 text-[11px] font-black justify-center">Tiếng Mưa</button>
+              <button type="button" data-call-ambient="ocean" class="btn-call-ambient btn-cute bg-teal-100 hover:bg-teal-200 text-stone-900 px-2.5 py-2 text-[11px] font-black justify-center">Sóng Biển</button>
+              <button type="button" data-call-ambient="focus" class="btn-call-ambient btn-cute bg-amber-100 hover:bg-amber-200 text-stone-900 px-2.5 py-2 text-[11px] font-black justify-center">Tập Trung</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed bottom-16 sm:bottom-6 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 pointer-events-none items-center w-[calc(100vw-1.5rem)] sm:w-auto max-w-sm"></div>
 
   <!-- Sketchy Hand-Drawn SVG Icons & Animated Illustrations Engine -->
-  <script src="sketchy.js?v=20261130-14"></script>
+  <script src="sketchy.js?v=20261201-1"></script>
   <!-- Main Application Script -->
-  <script src="app.js?v=20261130-23"></script>
+  <script src="app.js?v=20261201-1"></script>
   <!-- Authentication & Backend Sync Client -->
-  <script src="auth.js?v=20261130-8"></script>
+  <script src="auth.js?v=20261201-1"></script>
   <!-- Studio Features Script (AI Assistant, Music & YouTube Player, Pomodoro & Live Tracker) -->
-  <script src="studio.js?v=20261130-17"></script>
+  <script src="studio.js?v=20261201-1"></script>
+  <!-- Group / Private MiroTalk Call & Client-Side Synced Music -->
+  <script src="call.js?v=20261201-1"></script>
 </body>
 </html>

@@ -3303,6 +3303,11 @@
     setDeckSkin,
     startAmbientPreset,
     stopAmbientAudio,
+    pauseAllMusic: () => {
+      stopAmbientAudio(true);
+      pauseMp3Audio(true);
+      pauseYouTubeIframe(true);
+    },
     startPomodoro,
     pausePomodoro,
     resetPomodoro,

@@ -2281,6 +2281,9 @@ function renderTaskCard(taskOrItem, boardArg = null) {
           <button onclick="startPomodoroForTask('${task.id}')" class="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/70 dark:hover:bg-amber-900 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-[10px] font-bold flex items-center gap-1 transition" title="Bắt đầu đồng hồ tập trung cho việc này">
             ${sketchyHtml('timer', { size: 12, accent: '#fde68a' })}<span>Tập trung</span>
           </button>
+          <button onclick="openCallForTask('${task.id}', '${dateStr}')" class="px-2 py-0.5 rounded-lg bg-cyan-100 hover:bg-cyan-200 dark:bg-cyan-950/70 dark:hover:bg-cyan-900 text-cyan-800 dark:text-cyan-300 border border-cyan-300 dark:border-cyan-700 text-[10px] font-bold flex items-center gap-1 transition" title="${viewTask.callServerMode === 'fallback' ? 'Call MiroTalk P2P (Đang đồng bộ: Dự phòng)' : viewTask.callServerMode === 'self' ? 'Call MiroTalk P2P (Đang đồng bộ: Tự host)' : 'Mở hoặc vào phòng Call Nhóm / Riêng cho việc này'}">
+            ${sketchyHtml('phone', { size: 11, accent: '#a5f3fc' })}<span>Call${viewTask.callServerMode === 'fallback' ? ' · Dự phòng' : (viewTask.callServerMode === 'self' ? ' · Tự host' : '')}</span>
+          </button>
         </div>
 
         <div class="flex items-center gap-2 ml-auto">
@@ -5552,6 +5555,66 @@ window.ScheduleAPI = {
     saveData();
     renderAll();
     return b;
+  },
+  getTasksForCallPicker: () => {
+    const baseDate = state.cursorDate || getLocalDateStr();
+    const boardMap = new Map((state.boards || []).map(b => [b.id, b]));
+    return getTasksForWeekItems(baseDate).map(item => {
+      const board = boardMap.get(item.task.boardId);
+      const vt = item.viewTask || item.task;
+      return {
+        taskId: item.task.id,
+        dateStr: item.dateStr,
+        eventKey: `task:${item.task.id}:${item.dateStr}`,
+        title: vt.title || item.task.title,
+        boardTitle: board ? board.title : '',
+        timeRange: `${vt.startTime || ''}${vt.endTime ? '–' + vt.endTime : ''}`,
+        callServerMode: item.task.callServerMode === 'fallback' ? 'fallback' : (item.task.callServerMode === 'self' ? 'self' : ''),
+        callRoomCode: item.task.callRoomCode || ''
+      };
+    });
+  },
+  syncTaskCallServer: (eventKey, serverMode, roomCode = '') => {
+    const raw = String(eventKey || '');
+    const m = /^task:([^:]+)(?::(\d{4}-\d{2}-\d{2}))?$/.exec(raw);
+    if (!m) return false;
+    const task = (state.tasks || []).find(t => t.id === m[1]);
+    if (!task) return false;
+    const nextMode = serverMode === 'fallback' ? 'fallback' : (serverMode === 'self' ? 'self' : '');
+    let changed = false;
+    if (nextMode && task.callServerMode !== nextMode) {
+      task.callServerMode = nextMode;
+      changed = true;
+    }
+    if (roomCode && task.callRoomCode !== roomCode) {
+      task.callRoomCode = String(roomCode).slice(0, 64);
+      changed = true;
+    }
+    if (changed) {
+      saveData();
+      renderBoards();
+    }
+    return changed;
+  }
+};
+
+window.openCallForTask = function openCallForTask(taskId, dateStr = '') {
+  const task = (state.tasks || []).find(t => t.id === taskId);
+  if (!task) return;
+  const effDate = isValidDateStr(dateStr) ? dateStr : (isValidDateStr(task.date) ? task.date : (state.cursorDate || getLocalDateStr()));
+  const resolved = resolveTaskForDate(task, effDate, { includeExcluded: true });
+  const viewTask = resolved ? resolved.viewTask : task;
+  const eventKey = `task:${task.id}:${effDate}`;
+  if (window.CallModule && typeof window.CallModule.openForEvent === 'function') {
+    window.CallModule.openForEvent({
+      eventKey,
+      eventTitle: `${viewTask.title || task.title} (${effDate})`,
+      title: viewTask.title || task.title,
+      preferredServerMode: task.callServerMode || 'self',
+      roomCode: task.callRoomCode || ''
+    });
+  } else {
+    showToast('Module Call đang khởi tạo, vui lòng thử lại sau 1 giây.');
   }
 };
 

@@ -130,6 +130,23 @@
         'M11.4 18.0 L12.6 18.0'
       ]
     },
+    phone: {
+      accent: 'M5.6 5.2 Q8.1 3.9 9.7 5.7 L10.9 8.4 Q11.4 9.7 9.9 10.7 Q11.4 13.0 13.4 14.3 Q14.5 12.7 15.8 13.3 L18.5 14.6 Q20.1 16.2 18.7 18.6 Q15.3 20.8 10.4 17.5 Q5.6 14.2 5.6 5.2 Z',
+      paths: [
+        'M5.3 4.9 Q8.0 3.5 9.8 5.4 L11.1 8.3 Q11.6 9.8 10.0 10.8 Q11.4 12.9 13.3 14.2 Q14.4 12.6 15.9 13.2 L18.7 14.5 Q20.5 16.2 18.9 18.9 Q15.1 21.1 10.0 17.7 Q4.9 14.0 5.3 4.9 Z',
+        'M14.2 5.2 Q18.1 5.6 18.8 9.6',
+        'M14.6 7.8 Q16.5 8.1 16.8 10.0'
+      ]
+    },
+    users: {
+      accent: 'M4.4 18.6 Q5.0 14.6 9.2 14.4 Q13.4 14.6 14.0 18.6 Z',
+      paths: [
+        'M9.2 7.2 A2.7 2.7 0 1 1 9.19 7.2 Z',
+        'M4.1 18.9 Q4.8 14.2 9.2 14.0 Q13.6 14.2 14.3 18.9',
+        'M15.4 8.2 A2.2 2.2 0 1 1 15.39 8.2 Z',
+        'M14.8 14.1 Q18.4 14.5 19.6 18.6'
+      ]
+    },
     layers: {
       accent: 'M5.2 6.8 Q12.0 3.8 18.8 6.8 Q12.0 9.9 5.2 6.8 Z',
       paths: [
@@ -907,6 +924,8 @@
     monitor: { name: 'Màn Hình PC', cat: 'work', desc: 'Code, làm việc máy tính' },
     tablet: { name: 'Máy Tính Bảng', cat: 'study', desc: 'Đọc tài liệu' },
     smartphone: { name: 'Điện Thoại', cat: 'work', desc: 'Liên lạc, tiện ích' },
+    phone: { name: 'Gọi Thoại / Video', cat: 'work', desc: 'Call nhóm, call riêng P2P' },
+    users: { name: 'Nhóm Cộng Tác', cat: 'work', desc: 'Học nhóm, họp team' },
     printer: { name: 'Máy In', cat: 'work', desc: 'In tài liệu' },
     save: { name: 'Lưu Trữ', cat: 'work', desc: 'Sao lưu dữ liệu' },
     download: { name: 'Tải Xuống', cat: 'work', desc: 'Lưu tệp, tải ảnh' },

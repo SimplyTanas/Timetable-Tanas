@@ -13,10 +13,61 @@ function createStorage(dataDir) {
   const SCHEDULES_DIR = path.join(DATA_DIR, 'schedules');
   const USERS_FILE = path.join(DATA_DIR, 'users.json');
   const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+  const CALL_ROOMS_FILE = path.join(DATA_DIR, 'call_rooms.json');
   const DB_FILE = path.join(DATA_DIR, 'tanas.db');
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(SCHEDULES_DIR, { recursive: true });
+
+  function normalizeCallMusicState(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const validSrc = ['youtube', 'mp3', 'ambient'].includes(src.source) ? src.source : 'youtube';
+    return {
+      source: validSrc,
+      trackId: String(src.trackId || '').slice(0, 64),
+      trackUrl: String(src.trackUrl || '').slice(0, 600),
+      title: String(src.title || '').slice(0, 180),
+      isPlaying: Boolean(src.isPlaying),
+      positionSec: Math.max(0, Number(src.positionSec) || 0),
+      updatedAtMs: Number(src.updatedAtMs) || Date.now(),
+      updatedBy: String(src.updatedBy || '').slice(0, 80),
+      hostOnlyControl: Boolean(src.hostOnlyControl),
+      seq: Number(src.seq) || 0
+    };
+  }
+
+  function normalizeCallRoom(raw) {
+    if (!raw || !raw.roomCode) return null;
+    const participants = Array.isArray(raw.participants)
+      ? raw.participants.filter(p => p && p.peerId).map(p => ({
+          peerId: String(p.peerId),
+          userId: String(p.userId || ''),
+          displayName: String(p.displayName || 'Khách').slice(0, 60),
+          isHost: Boolean(p.isHost),
+          joinedAt: Number(p.joinedAt) || Date.now(),
+          lastSeenAt: Number(p.lastSeenAt) || Date.now()
+        }))
+      : [];
+    return {
+      roomCode: String(raw.roomCode),
+      mirotalkRoom: String(raw.mirotalkRoom || raw.roomCode),
+      title: String(raw.title || 'Phòng học chung').slice(0, 120),
+      roomType: raw.roomType === 'private' ? 'private' : 'group',
+      visibility: raw.visibility === 'unlisted' ? 'unlisted' : 'public',
+      hostId: String(raw.hostId || ''),
+      hostName: String(raw.hostName || 'Khách').slice(0, 60),
+      hostPeerId: String(raw.hostPeerId || ''),
+      targetUserId: String(raw.targetUserId || ''),
+      targetUserName: String(raw.targetUserName || '').slice(0, 60),
+      eventKey: String(raw.eventKey || '').slice(0, 120),
+      eventTitle: String(raw.eventTitle || '').slice(0, 160),
+      serverMode: raw.serverMode === 'fallback' ? 'fallback' : 'self',
+      musicState: normalizeCallMusicState(raw.musicState),
+      participants,
+      createdAt: Number(raw.createdAt) || Date.now(),
+      updatedAt: Number(raw.updatedAt) || Date.now()
+    };
+  }
 
   function readJsonSafe(filePath, fallback) {
     try {
@@ -97,6 +148,29 @@ function createStorage(dataDir) {
         updated_at INTEGER NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS call_rooms (
+        room_code TEXT PRIMARY KEY,
+        mirotalk_room TEXT NOT NULL,
+        title TEXT NOT NULL,
+        room_type TEXT NOT NULL DEFAULT 'group',
+        visibility TEXT NOT NULL DEFAULT 'public',
+        host_id TEXT NOT NULL DEFAULT '',
+        host_name TEXT NOT NULL DEFAULT '',
+        host_peer_id TEXT NOT NULL DEFAULT '',
+        target_user_id TEXT NOT NULL DEFAULT '',
+        target_user_name TEXT NOT NULL DEFAULT '',
+        event_key TEXT NOT NULL DEFAULT '',
+        event_title TEXT NOT NULL DEFAULT '',
+        server_mode TEXT NOT NULL DEFAULT 'self',
+        music_state_json TEXT NOT NULL,
+        participants_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_call_rooms_event_key ON call_rooms(event_key);
+      CREATE INDEX IF NOT EXISTS idx_call_rooms_updated ON call_rooms(updated_at);
     `);
 
     const existingSchedCols = new Set(db.prepare('PRAGMA table_info(user_schedules)').all().map(c => c.name));
@@ -243,6 +317,63 @@ function createStorage(dataDir) {
         history_json = excluded.history_json,
         updated_at = excluded.updated_at
     `);
+
+    const stmtListCallRooms = db.prepare('SELECT * FROM call_rooms ORDER BY updated_at DESC');
+    const stmtGetCallRoom = db.prepare('SELECT * FROM call_rooms WHERE room_code = ?');
+    const stmtGetCallRoomByEvent = db.prepare(`SELECT * FROM call_rooms WHERE event_key = ? AND event_key <> '' ORDER BY updated_at DESC LIMIT 1`);
+    const stmtUpsertCallRoom = db.prepare(`
+      INSERT INTO call_rooms (
+        room_code, mirotalk_room, title, room_type, visibility,
+        host_id, host_name, host_peer_id, target_user_id, target_user_name,
+        event_key, event_title, server_mode, music_state_json, participants_json,
+        created_at, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(room_code) DO UPDATE SET
+        mirotalk_room = excluded.mirotalk_room,
+        title = excluded.title,
+        room_type = excluded.room_type,
+        visibility = excluded.visibility,
+        host_id = excluded.host_id,
+        host_name = excluded.host_name,
+        host_peer_id = excluded.host_peer_id,
+        target_user_id = excluded.target_user_id,
+        target_user_name = excluded.target_user_name,
+        event_key = excluded.event_key,
+        event_title = excluded.event_title,
+        server_mode = excluded.server_mode,
+        music_state_json = excluded.music_state_json,
+        participants_json = excluded.participants_json,
+        updated_at = excluded.updated_at
+    `);
+    const stmtDeleteCallRoom = db.prepare('DELETE FROM call_rooms WHERE room_code = ?');
+
+    function mapCallRoomRow(row) {
+      if (!row) return null;
+      let musicState = {};
+      let participants = [];
+      try { musicState = JSON.parse(row.music_state_json || '{}'); } catch (_) {}
+      try { participants = JSON.parse(row.participants_json || '[]'); } catch (_) {}
+      return normalizeCallRoom({
+        roomCode: row.room_code,
+        mirotalkRoom: row.mirotalk_room,
+        title: row.title,
+        roomType: row.room_type,
+        visibility: row.visibility,
+        hostId: row.host_id,
+        hostName: row.host_name,
+        hostPeerId: row.host_peer_id,
+        targetUserId: row.target_user_id,
+        targetUserName: row.target_user_name,
+        eventKey: row.event_key,
+        eventTitle: row.event_title,
+        serverMode: row.server_mode,
+        musicState,
+        participants,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      });
+    }
 
     function mapUser(row) {
       if (!row) return null;
@@ -438,6 +569,48 @@ function createStorage(dataDir) {
         };
       },
 
+      listCallRooms() {
+        return stmtListCallRooms.all().map(mapCallRoomRow).filter(Boolean);
+      },
+
+      getCallRoom(roomCode) {
+        return mapCallRoomRow(stmtGetCallRoom.get(String(roomCode || '')));
+      },
+
+      getCallRoomByEventKey(eventKey) {
+        if (!eventKey) return null;
+        return mapCallRoomRow(stmtGetCallRoomByEvent.get(String(eventKey)));
+      },
+
+      upsertCallRoom(room) {
+        const norm = normalizeCallRoom(room);
+        if (!norm) return null;
+        stmtUpsertCallRoom.run(
+          norm.roomCode,
+          norm.mirotalkRoom,
+          norm.title,
+          norm.roomType,
+          norm.visibility,
+          norm.hostId,
+          norm.hostName,
+          norm.hostPeerId,
+          norm.targetUserId,
+          norm.targetUserName,
+          norm.eventKey,
+          norm.eventTitle,
+          norm.serverMode,
+          JSON.stringify(norm.musicState),
+          JSON.stringify(norm.participants),
+          norm.createdAt,
+          norm.updatedAt
+        );
+        return this.getCallRoom(norm.roomCode);
+      },
+
+      deleteCallRoom(roomCode) {
+        stmtDeleteCallRoom.run(String(roomCode || ''));
+      },
+
       close() {
         db.close();
       }
@@ -628,6 +801,38 @@ function createStorage(dataDir) {
         boardCount: data ? data.boards.length : 0,
         updatedAt: data ? data.updatedAt : null
       };
+    },
+
+    listCallRooms() {
+      return readJsonSafe(CALL_ROOMS_FILE, [])
+        .map(normalizeCallRoom)
+        .filter(Boolean)
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+
+    getCallRoom(roomCode) {
+      return this.listCallRooms().find(r => r.roomCode === String(roomCode || '')) || null;
+    },
+
+    getCallRoomByEventKey(eventKey) {
+      if (!eventKey) return null;
+      return this.listCallRooms().find(r => r.eventKey === String(eventKey)) || null;
+    },
+
+    upsertCallRoom(room) {
+      const norm = normalizeCallRoom(room);
+      if (!norm) return null;
+      const rooms = readJsonSafe(CALL_ROOMS_FILE, []).map(normalizeCallRoom).filter(Boolean);
+      const idx = rooms.findIndex(r => r.roomCode === norm.roomCode);
+      if (idx >= 0) rooms[idx] = norm;
+      else rooms.push(norm);
+      writeJsonAtomic(CALL_ROOMS_FILE, rooms);
+      return norm;
+    },
+
+    deleteCallRoom(roomCode) {
+      const rooms = readJsonSafe(CALL_ROOMS_FILE, []).filter(r => r && r.roomCode !== String(roomCode || ''));
+      writeJsonAtomic(CALL_ROOMS_FILE, rooms);
     },
 
     close() {}

@@ -24,12 +24,17 @@ const SESSION_COOKIE_NAME = 'tanas_session';
 const REMEMBER_MAX_AGE_SEC = 30 * 24 * 60 * 60; // 30 days
 const EPHEMERAL_TTL_MS = 24 * 60 * 60 * 1000;  // 24 hours fallback TTL for non-remembered sessions
 const ONLINE_WINDOW_MS = 2 * 60 * 1000;        // 2 minutes active window for Online indicator
+const MIROTALK_PRIMARY_URL = (process.env.MIROTALK_PRIMARY_URL || 'https://call.tanasserver.pp.ua').replace(/\/+$/, '');
+const MIROTALK_FALLBACK_URL = (process.env.MIROTALK_FALLBACK_URL || 'https://p2p.mirotalk.com').replace(/\/+$/, '');
+const CALL_PEER_TTL_MS = 45 * 1000;
+const CALL_EMPTY_TTL_MS = 10 * 60 * 1000;
 
 const STATIC_ALLOWLIST = new Set([
   'index.html',
   'app.js',
   'auth.js',
   'studio.js',
+  'call.js',
   'sketchy.js',
   'style.css',
   'logo.png'
@@ -262,7 +267,108 @@ function createTanasServer(dataDir = DATA_DIR) {
   const ytSearchCache = new Map();
   const ytRelatedCache = new Map();
   const ytSearchRateMap = new Map();
+  const callSseClients = new Set();
   const configuredAdminUser = String(process.env.TANAS_ADMIN_USER || '').trim();
+
+  function sanitizeRoomSlug(raw, fallbackPrefix = 'tanas') {
+    const clean = String(raw || '').toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+    return clean || `${fallbackPrefix}-${crypto.randomBytes(3).toString('hex')}`;
+  }
+
+  function sanitizeHttpUrl(rawUrl) {
+    const s = String(rawUrl || '').trim();
+    if (!s) return '';
+    try {
+      const u = new URL(s);
+      if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString().slice(0, 600);
+    } catch (_) {}
+    return '';
+  }
+
+  function isRoomHostCaller(room, peerId, auth) {
+    if (!room) return false;
+    if (peerId && room.hostPeerId && room.hostPeerId === peerId) return true;
+    if (auth && room.hostId && auth.user.id === room.hostId) return true;
+    return false;
+  }
+
+  function pruneCallRooms(now = Date.now()) {
+    const rooms = store.listCallRooms();
+    const alive = [];
+    for (const room of rooms) {
+      const activePeers = (room.participants || []).filter(p => p && p.peerId && (now - (Number(p.lastSeenAt) || 0) <= CALL_PEER_TTL_MS));
+      const changed = activePeers.length !== (room.participants || []).length;
+      if (activePeers.length === 0) {
+        const ageMs = now - (Number(room.updatedAt) || 0);
+        const maxEmptyMs = room.eventKey ? (7 * 24 * 60 * 60 * 1000) : (room.roomType === 'private' ? 3 * 60 * 1000 : CALL_EMPTY_TTL_MS);
+        if (ageMs > maxEmptyMs) {
+          store.deleteCallRoom(room.roomCode);
+          continue;
+        }
+      }
+      if (changed) {
+        if (activePeers.length > 0 && !activePeers.some(p => p.peerId === room.hostPeerId)) {
+          activePeers[0].isHost = true;
+          room.hostPeerId = activePeers[0].peerId;
+        }
+        room.participants = activePeers;
+        store.upsertCallRoom(room);
+      }
+      alive.push(room);
+    }
+    return alive;
+  }
+
+  function serializeCallRoom(room, viewerUserId = '') {
+    if (!room) return null;
+    const peers = Array.isArray(room.participants) ? room.participants : [];
+    return {
+      roomCode: room.roomCode,
+      mirotalkRoom: room.mirotalkRoom,
+      title: room.title,
+      roomType: room.roomType,
+      visibility: room.visibility,
+      hostId: room.hostId,
+      hostName: room.hostName,
+      hostPeerId: room.hostPeerId,
+      targetUserId: room.targetUserId,
+      targetUserName: room.targetUserName,
+      eventKey: room.eventKey,
+      eventTitle: room.eventTitle,
+      serverMode: room.serverMode === 'fallback' ? 'fallback' : 'self',
+      musicState: room.musicState,
+      participants: peers.map(p => ({
+        peerId: p.peerId,
+        userId: p.userId,
+        displayName: p.displayName,
+        isHost: Boolean(p.isHost || p.peerId === room.hostPeerId)
+      })),
+      participantCount: peers.length,
+      isInvited: Boolean(viewerUserId && room.targetUserId && room.targetUserId === viewerUserId),
+      updatedAt: room.updatedAt
+    };
+  }
+
+  function broadcastCallEvent(eventName, payload, filterFn = null) {
+    const chunk = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const client of Array.from(callSseClients)) {
+      if (filterFn && !filterFn(client)) continue;
+      try {
+        client.res.write(chunk);
+      } catch (_) {
+        try { if (client.hbTimer) clearInterval(client.hbTimer); } catch (_e) {}
+        callSseClients.delete(client);
+      }
+    }
+  }
+
+  function getCallConfigPayload() {
+    return {
+      primaryUrl: MIROTALK_PRIMARY_URL,
+      fallbackUrl: MIROTALK_FALLBACK_URL,
+      timeoutMs: 3000
+    };
+  }
 
   function setBoundedCache(cacheMap, key, items, maxSize = 60) {
     const now = Date.now();
@@ -1136,6 +1242,445 @@ function createTanasServer(dataDir = DATA_DIR) {
       return sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
     }
 
+    // --- Group/Private MiroTalk P2P Calls & Client-Side Synced Music ---
+    if (pathname === '/api/calls/config' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, ...getCallConfigPayload(), serverTime: Date.now() });
+    }
+
+    if (pathname === '/api/calls/peers' && req.method === 'GET') {
+      const auth = requireAuth(req, res, { skipSeenTouch: true });
+      if (!auth) return;
+      const now = Date.now();
+      const peers = store.listUsersWithStats()
+        .filter(u => u && !u.isBanned && u.id !== auth.user.id)
+        .map(u => ({
+          id: u.id,
+          username: u.username,
+          displayName: u.displayName || u.username,
+          online: Boolean(u.lastSeenAt && (now - u.lastSeenAt) <= ONLINE_WINDOW_MS),
+          lastSeenAt: Number(u.lastSeenAt) || 0
+        }))
+        .sort((a, b) => (Number(b.online) - Number(a.online)) || (b.lastSeenAt - a.lastSeenAt));
+      return sendJson(res, 200, { ok: true, peers, serverTime: now });
+    }
+
+    if (pathname === '/api/calls/events' && req.method === 'GET') {
+      const urlObj = new URL(req.url || '/', 'http://localhost');
+      const auth = authenticateRequest(req, { skipSeenTouch: true });
+      const viewerId = (auth && !auth.banned) ? auth.user.id : '';
+      const roomCode = sanitizeRoomSlug(urlObj.searchParams.get('room') || '', '');
+      const peerId = String(urlObj.searchParams.get('peerId') || '').slice(0, 64);
+
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      });
+      res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, serverTime: Date.now() })}\n\n`);
+
+      const hbTimer = setInterval(() => {
+        try {
+          res.write(`: keepalive ${Date.now()}\n\n`);
+        } catch (_) {
+          clearInterval(hbTimer);
+          callSseClients.delete(clientObj);
+        }
+      }, 20000);
+      if (typeof hbTimer.unref === 'function') hbTimer.unref();
+
+      const clientObj = { res, roomCode, peerId, userId: viewerId, hbTimer };
+      callSseClients.add(clientObj);
+
+      req.on('close', () => {
+        clearInterval(hbTimer);
+        callSseClients.delete(clientObj);
+      });
+      return;
+    }
+
+    if (pathname === '/api/calls/rooms' && req.method === 'GET') {
+      const urlObj = new URL(req.url || '/', 'http://localhost');
+      const auth = authenticateRequest(req, { skipSeenTouch: true });
+      const viewerId = (auth && !auth.banned) ? auth.user.id : '';
+      const eventKeyParam = String(urlObj.searchParams.get('eventKey') || '').trim().slice(0, 120);
+      const roomCodeParam = String(urlObj.searchParams.get('roomCode') || '').trim().slice(0, 64);
+      const now = Date.now();
+      const allRooms = pruneCallRooms(now);
+
+      const publicRooms = allRooms
+        .filter(r => r.visibility === 'public' && r.roomType === 'group' && r.participants.length > 0)
+        .map(r => serializeCallRoom(r, viewerId));
+
+      const invites = viewerId
+        ? allRooms
+            .filter(r => r.targetUserId === viewerId && r.participants.length > 0)
+            .map(r => serializeCallRoom(r, viewerId))
+        : [];
+
+      const myRooms = viewerId
+        ? allRooms
+            .filter(r => (r.hostId === viewerId || r.participants.some(p => p.userId === viewerId)) && r.participants.length > 0)
+            .map(r => serializeCallRoom(r, viewerId))
+        : [];
+
+      let matchedRoom = null;
+      if (roomCodeParam) {
+        const found = allRooms.find(r => r.roomCode === roomCodeParam);
+        if (found) matchedRoom = serializeCallRoom(found, viewerId);
+      } else if (eventKeyParam) {
+        const found = allRooms.find(r => r.eventKey === eventKeyParam);
+        if (found) matchedRoom = serializeCallRoom(found, viewerId);
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        config: getCallConfigPayload(),
+        serverTime: now,
+        rooms: publicRooms,
+        invites,
+        myRooms,
+        matchedRoom
+      });
+    }
+
+    if (pathname === '/api/calls/rooms' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 64 * 1024);
+        const auth = authenticateRequest(req, { skipSeenTouch: true });
+        const user = (auth && !auth.banned) ? auth.user : null;
+        const now = Date.now();
+        pruneCallRooms(now);
+
+        const peerId = String(body.peerId || `p_${crypto.randomBytes(4).toString('hex')}`).slice(0, 64);
+        const displayName = String(body.displayName || user?.displayName || user?.username || 'Khách').trim().slice(0, 60) || 'Khách';
+        const roomType = body.roomType === 'private' ? 'private' : 'group';
+        const visibility = roomType === 'private' ? 'unlisted' : (body.visibility === 'unlisted' ? 'unlisted' : 'public');
+        const eventKey = String(body.eventKey || '').trim().slice(0, 120);
+        const eventTitle = String(body.eventTitle || '').trim().slice(0, 160);
+        const serverMode = body.serverMode === 'fallback' ? 'fallback' : 'self';
+        const targetUserId = String(body.targetUserId || '').trim().slice(0, 80);
+        let targetUserName = String(body.targetUserName || '').trim().slice(0, 60);
+        if (targetUserId && !targetUserName) {
+          const targetRec = store.findUserById(targetUserId);
+          if (targetRec) targetUserName = targetRec.displayName || targetRec.username;
+        }
+
+        // Reuse persisted event room if linked to same schedule event so both peers land in exact same room + serverMode
+        let room = eventKey ? store.getCallRoomByEventKey(eventKey) : null;
+        if (room) {
+          if (room.participants.length === 0) {
+            room.hostPeerId = peerId;
+            room.hostId = user ? user.id : room.hostId;
+            room.hostName = displayName;
+            if (body.serverMode === 'self' || body.serverMode === 'fallback') {
+              room.serverMode = body.serverMode;
+            }
+          }
+          if (!room.participants.some(p => p.peerId === peerId)) {
+            room.participants.push({
+              peerId,
+              userId: user ? user.id : '',
+              displayName,
+              isHost: room.participants.length === 0 || room.hostPeerId === peerId,
+              joinedAt: now,
+              lastSeenAt: now
+            });
+          }
+          if (eventTitle) room.eventTitle = eventTitle;
+          if (body.title) room.title = String(body.title).trim().slice(0, 120);
+          room.updatedAt = now;
+          room = store.upsertCallRoom(room);
+        } else {
+          const rawCode = body.roomCode ? sanitizeRoomSlug(body.roomCode, 'room') : `call_${crypto.randomBytes(4).toString('hex')}`;
+          const miroSlug = eventKey
+            ? `tanas-${sanitizeRoomSlug(eventKey, 'evt')}-${crypto.createHash('sha1').update(eventKey).digest('hex').slice(0, 6)}`
+            : `tanas-${sanitizeRoomSlug(rawCode, 'rm')}`;
+          const defaultTitle = roomType === 'private'
+            ? (targetUserName ? `Call riêng với ${targetUserName}` : 'Cuộc gọi riêng P2P')
+            : (eventTitle || 'Phòng học nhóm Tanas');
+
+          room = store.upsertCallRoom({
+            roomCode: rawCode,
+            mirotalkRoom: miroSlug,
+            title: String(body.title || defaultTitle).trim().slice(0, 120),
+            roomType,
+            visibility,
+            hostId: user ? user.id : '',
+            hostName: displayName,
+            hostPeerId: peerId,
+            targetUserId,
+            targetUserName,
+            eventKey,
+            eventTitle,
+            serverMode,
+            musicState: {
+              source: 'youtube',
+              trackId: '',
+              trackUrl: '',
+              title: '',
+              isPlaying: false,
+              positionSec: 0,
+              updatedAtMs: now,
+              updatedBy: displayName,
+              hostOnlyControl: Boolean(body.hostOnlyControl),
+              seq: 1
+            },
+            participants: [{
+              peerId,
+              userId: user ? user.id : '',
+              displayName,
+              isHost: true,
+              joinedAt: now,
+              lastSeenAt: now
+            }],
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+
+        const serialized = serializeCallRoom(room, user ? user.id : '');
+        broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
+        if (targetUserId) {
+          broadcastCallEvent(
+            'incoming_call',
+            { room: serialized, fromName: displayName, fromUserId: user ? user.id : '', serverTime: now },
+            (client) => client.userId === targetUserId
+          );
+        }
+        return sendJson(res, 200, { ok: true, config: getCallConfigPayload(), serverTime: now, room: serialized });
+      } catch (err) {
+        return sendJson(res, err.status || 400, { ok: false, error: 'Không tạo được phòng gọi.' });
+      }
+    }
+
+    if (pathname === '/api/calls/rooms/join' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 32 * 1024);
+        const auth = authenticateRequest(req, { skipSeenTouch: true });
+        const user = (auth && !auth.banned) ? auth.user : null;
+        const now = Date.now();
+        pruneCallRooms(now);
+
+        const roomCode = String(body.roomCode || '').trim();
+        let room = roomCode ? store.getCallRoom(roomCode) : null;
+        if (!room && body.eventKey) room = store.getCallRoomByEventKey(String(body.eventKey).trim());
+        if (!room) {
+          return sendJson(res, 404, { ok: false, error: 'Không tìm thấy phòng gọi hoặc phòng đã kết thúc.' });
+        }
+
+        const peerId = String(body.peerId || `p_${crypto.randomBytes(4).toString('hex')}`).slice(0, 64);
+        const displayName = String(body.displayName || user?.displayName || user?.username || 'Khách').trim().slice(0, 60) || 'Khách';
+        const existingIdx = room.participants.findIndex(p => p.peerId === peerId);
+        if (room.participants.length === 0) {
+          room.hostPeerId = peerId;
+          room.hostId = user ? user.id : room.hostId;
+          room.hostName = displayName;
+        }
+        if (existingIdx >= 0) {
+          room.participants[existingIdx].displayName = displayName;
+          room.participants[existingIdx].lastSeenAt = now;
+        } else {
+          room.participants.push({
+            peerId,
+            userId: user ? user.id : '',
+            displayName,
+            isHost: room.hostPeerId === peerId,
+            joinedAt: now,
+            lastSeenAt: now
+          });
+        }
+        room.updatedAt = now;
+        const saved = store.upsertCallRoom(room);
+        const serialized = serializeCallRoom(saved, user ? user.id : '');
+        broadcastCallEvent('room_update', { room: serialized, serverTime: now }, c => c.roomCode === saved.roomCode);
+        broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
+        return sendJson(res, 200, { ok: true, config: getCallConfigPayload(), serverTime: now, room: serialized });
+      } catch (err) {
+        return sendJson(res, err.status || 400, { ok: false, error: 'Không tham gia được phòng gọi.' });
+      }
+    }
+
+    if (pathname === '/api/calls/rooms/leave' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 16 * 1024);
+        const roomCode = String(body.roomCode || '').trim();
+        const peerId = String(body.peerId || '').trim();
+        const room = roomCode ? store.getCallRoom(roomCode) : null;
+        if (!room) return sendJson(res, 200, { ok: true });
+
+        const now = Date.now();
+        room.participants = (room.participants || []).filter(p => p.peerId !== peerId);
+        if (room.participants.length === 0 && !room.eventKey) {
+          store.deleteCallRoom(room.roomCode);
+          broadcastCallEvent('room_closed', { roomCode: room.roomCode }, c => c.roomCode === room.roomCode);
+          broadcastCallEvent('lobby_update', { deletedRoomCode: room.roomCode, serverTime: now });
+          return sendJson(res, 200, { ok: true, deleted: true });
+        }
+        if (room.participants.length > 0 && room.hostPeerId === peerId) {
+          room.participants[0].isHost = true;
+          room.hostPeerId = room.participants[0].peerId;
+        }
+        room.updatedAt = now;
+        const saved = store.upsertCallRoom(room);
+        const serialized = serializeCallRoom(saved);
+        broadcastCallEvent('room_update', { room: serialized, serverTime: now }, c => c.roomCode === saved.roomCode);
+        broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
+        return sendJson(res, 200, { ok: true, room: serialized });
+      } catch (_) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid request' });
+      }
+    }
+
+    if (pathname === '/api/calls/rooms/heartbeat' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 16 * 1024);
+        const roomCode = String(body.roomCode || '').trim();
+        const peerId = String(body.peerId || '').trim();
+        const room = roomCode ? store.getCallRoom(roomCode) : null;
+        const now = Date.now();
+        if (room && peerId) {
+          const p = (room.participants || []).find(item => item.peerId === peerId);
+          if (p) {
+            p.lastSeenAt = now;
+            room.updatedAt = now;
+            store.upsertCallRoom(room);
+          }
+        }
+        return sendJson(res, 200, { ok: true, serverTime: now });
+      } catch (_) {
+        return sendJson(res, 400, { ok: false });
+      }
+    }
+
+    if (pathname === '/api/calls/rooms/server' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 16 * 1024);
+        const auth = authenticateRequest(req, { skipSeenTouch: true });
+        const user = (auth && !auth.banned) ? auth.user : null;
+        const roomCode = String(body.roomCode || '').trim();
+        const serverMode = body.serverMode === 'fallback' ? 'fallback' : (body.serverMode === 'self' ? 'self' : null);
+        if (!roomCode || !serverMode) {
+          return sendJson(res, 400, { ok: false, error: 'Thiếu roomCode hoặc serverMode hợp lệ.' });
+        }
+        const room = store.getCallRoom(roomCode);
+        if (!room) {
+          return sendJson(res, 404, { ok: false, error: 'Không tìm thấy phòng gọi.' });
+        }
+        const now = Date.now();
+        room.serverMode = serverMode;
+        room.updatedAt = now;
+        const saved = store.upsertCallRoom(room);
+        const serialized = serializeCallRoom(saved, user ? user.id : '');
+        const changedBy = String(body.displayName || user?.displayName || user?.username || 'Thành viên').slice(0, 60);
+
+        broadcastCallEvent('server_switch', {
+          roomCode: saved.roomCode,
+          serverMode: saved.serverMode,
+          mirotalkRoom: saved.mirotalkRoom,
+          changedBy,
+          room: serialized,
+          serverTime: now
+        }, c => c.roomCode === saved.roomCode);
+        broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
+        return sendJson(res, 200, { ok: true, serverTime: now, room: serialized });
+      } catch (_) {
+        return sendJson(res, 400, { ok: false, error: 'Không thể đổi server phòng gọi.' });
+      }
+    }
+
+    if (pathname === '/api/calls/rooms/music' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 32 * 1024);
+        const auth = authenticateRequest(req, { skipSeenTouch: true });
+        const user = (auth && !auth.banned) ? auth.user : null;
+        const roomCode = String(body.roomCode || '').trim();
+        const peerId = String(body.peerId || '').trim();
+        const room = roomCode ? store.getCallRoom(roomCode) : null;
+        if (!room) {
+          return sendJson(res, 404, { ok: false, error: 'Phòng gọi không tồn tại.' });
+        }
+
+        const callerIsHost = isRoomHostCaller(room, peerId, (auth && !auth.banned) ? auth : null);
+        const action = String(body.action || 'sync').trim();
+        if (action === 'toggle_host_lock' && !callerIsHost) {
+          return sendJson(res, 403, { ok: false, error: 'Chỉ chủ phòng mới có quyền khóa/mở quyền chỉnh nhạc.' });
+        }
+        if (action !== 'toggle_host_lock' && room.musicState.hostOnlyControl && !callerIsHost) {
+          return sendJson(res, 403, { ok: false, error: 'Chủ phòng đã bật chế độ chỉ chủ phòng được chỉnh nhạc.' });
+        }
+
+        const now = Date.now();
+        const prev = room.musicState || {};
+        const nextSource = ['youtube', 'mp3', 'ambient'].includes(body.source) ? body.source : (prev.source || 'youtube');
+        const nextTrackId = typeof body.trackId === 'string' ? body.trackId.trim().slice(0, 64) : (prev.trackId || '');
+        const nextTrackUrl = typeof body.trackUrl === 'string' ? sanitizeHttpUrl(body.trackUrl) : (prev.trackUrl || '');
+        const nextTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : (prev.title || '');
+        let nextIsPlaying = typeof body.isPlaying === 'boolean' ? body.isPlaying : Boolean(prev.isPlaying);
+        let nextPos = (body.positionSec !== undefined && body.positionSec !== null && !isNaN(Number(body.positionSec)))
+          ? Math.max(0, Number(body.positionSec))
+          : (prev.isPlaying ? Math.max(0, (Number(prev.positionSec) || 0) + (now - (Number(prev.updatedAtMs) || now)) / 1000) : (Number(prev.positionSec) || 0));
+
+        if (action === 'pause') nextIsPlaying = false;
+        if (action === 'play') nextIsPlaying = true;
+        if (action === 'change') {
+          nextPos = Number(body.positionSec) || 0;
+          nextIsPlaying = body.isPlaying !== false;
+        }
+
+        const updatedMusic = {
+          source: nextSource,
+          trackId: nextTrackId,
+          trackUrl: nextTrackUrl,
+          title: nextTitle,
+          isPlaying: nextIsPlaying,
+          positionSec: Number(nextPos.toFixed(2)),
+          updatedAtMs: now,
+          updatedBy: String(body.displayName || user?.displayName || user?.username || 'Thành viên').slice(0, 60),
+          hostOnlyControl: action === 'toggle_host_lock'
+            ? Boolean(body.hostOnlyControl)
+            : Boolean(prev.hostOnlyControl),
+          seq: (Number(prev.seq) || 0) + 1
+        };
+
+        room.musicState = updatedMusic;
+        room.updatedAt = now;
+        const saved = store.upsertCallRoom(room);
+        const serialized = serializeCallRoom(saved, user ? user.id : '');
+
+        broadcastCallEvent('music_sync', {
+          roomCode: saved.roomCode,
+          musicState: saved.musicState,
+          serverTime: now
+        }, c => c.roomCode === saved.roomCode);
+        broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
+        return sendJson(res, 200, { ok: true, serverTime: now, room: serialized });
+      } catch (_) {
+        return sendJson(res, 400, { ok: false, error: 'Không đồng bộ được trạng thái nhạc.' });
+      }
+    }
+
+    if (pathname === '/api/calls/rooms/invite-respond' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 16 * 1024);
+        const auth = authenticateRequest(req, { skipSeenTouch: true });
+        const user = (auth && !auth.banned) ? auth.user : null;
+        const roomCode = String(body.roomCode || '').trim();
+        const response = body.response === 'decline' ? 'decline' : 'accept';
+        const room = roomCode ? store.getCallRoom(roomCode) : null;
+        if (room) {
+          broadcastCallEvent('call_response', {
+            roomCode,
+            response,
+            userName: String(body.displayName || user?.displayName || user?.username || 'Bạn bè').slice(0, 60)
+          }, c => c.roomCode === roomCode || (room.hostId && c.userId === room.hostId));
+        }
+        return sendJson(res, 200, { ok: true });
+      } catch (_) {
+        return sendJson(res, 400, { ok: false });
+      }
+    }
+
     // Loopback-only legacy local disk endpoint for desktop .bat workflow
     if (pathname === '/api/data') {
       if (!isLoopbackIp(req)) {
@@ -1219,6 +1764,13 @@ function createTanasServer(dataDir = DATA_DIR) {
   });
 
   server._storage = store;
+  server.on('close', () => {
+    for (const c of Array.from(callSseClients)) {
+      try { clearInterval(c.hbTimer); } catch (_) {}
+      try { c.res.end(); } catch (_) {}
+    }
+    callSseClients.clear();
+  });
   return server;
 }
 
