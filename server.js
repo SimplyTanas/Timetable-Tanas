@@ -268,7 +268,110 @@ function createTanasServer(dataDir = DATA_DIR) {
   const ytRelatedCache = new Map();
   const ytSearchRateMap = new Map();
   const callSseClients = new Set();
+  const callWsClients = new Set();
+  const hotCallRooms = new Map();
+  const hotRoomFlushTimers = new Map();
   const configuredAdminUser = String(process.env.TANAS_ADMIN_USER || '').trim();
+
+  function getLatestCallRoom(roomCode) {
+    const code = String(roomCode || '').trim();
+    if (!code) return null;
+    if (hotCallRooms.has(code)) return hotCallRooms.get(code);
+    const loaded = store.getCallRoom(code);
+    if (loaded) hotCallRooms.set(code, loaded);
+    return loaded;
+  }
+
+  function flushHotRoom(roomCode) {
+    const code = String(roomCode || '').trim();
+    if (!code) return;
+    const t = hotRoomFlushTimers.get(code);
+    if (t) {
+      clearTimeout(t);
+      hotRoomFlushTimers.delete(code);
+    }
+    const room = hotCallRooms.get(code);
+    if (room) {
+      try {
+        store.upsertCallRoom(room);
+      } catch (_) {}
+    }
+  }
+
+  function scheduleHotRoomFlush(roomCode, delayMs = 450) {
+    const code = String(roomCode || '').trim();
+    if (!code) return;
+    const prev = hotRoomFlushTimers.get(code);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      hotRoomFlushTimers.delete(code);
+      flushHotRoom(code);
+    }, delayMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    hotRoomFlushTimers.set(code, timer);
+  }
+
+  function deleteHotRoomState(roomCode) {
+    const code = String(roomCode || '').trim();
+    if (!code) return;
+    const t = hotRoomFlushTimers.get(code);
+    if (t) {
+      clearTimeout(t);
+      hotRoomFlushTimers.delete(code);
+    }
+    hotCallRooms.delete(code);
+    store.deleteCallRoom(code);
+  }
+
+  function buildWsTextFrame(text) {
+    const payload = Buffer.from(String(text || ''), 'utf8');
+    const len = payload.length;
+    if (len < 126) {
+      const hdr = Buffer.allocUnsafe(2);
+      hdr[0] = 0x81;
+      hdr[1] = len;
+      return Buffer.concat([hdr, payload]);
+    }
+    if (len < 65536) {
+      const hdr = Buffer.allocUnsafe(4);
+      hdr[0] = 0x81;
+      hdr[1] = 126;
+      hdr.writeUInt16BE(len, 2);
+      return Buffer.concat([hdr, payload]);
+    }
+    const hdr = Buffer.allocUnsafe(10);
+    hdr[0] = 0x81;
+    hdr[1] = 127;
+    hdr.writeBigUInt64BE(BigInt(len), 2);
+    return Buffer.concat([hdr, payload]);
+  }
+
+  function sendWsJson(client, obj) {
+    if (!client || !client.socket || client.socket.destroyed || !client.socket.writable) return false;
+    try {
+      client.socket.write(buildWsTextFrame(JSON.stringify(obj)));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function broadcastWsCallEvent(eventName, payload, filterFn = null) {
+    if (callWsClients.size === 0) return;
+    const frame = buildWsTextFrame(JSON.stringify({ type: eventName, ...payload }));
+    for (const client of Array.from(callWsClients)) {
+      if (filterFn && !filterFn(client)) continue;
+      if (!client.socket || client.socket.destroyed || !client.socket.writable) {
+        callWsClients.delete(client);
+        continue;
+      }
+      try {
+        client.socket.write(frame);
+      } catch (_) {
+        callWsClients.delete(client);
+      }
+    }
+  }
 
   function sanitizeRoomSlug(raw, fallbackPrefix = 'tanas') {
     const clean = String(raw || '').toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
@@ -293,7 +396,7 @@ function createTanasServer(dataDir = DATA_DIR) {
   }
 
   function pruneCallRooms(now = Date.now()) {
-    const rooms = store.listCallRooms();
+    const rooms = store.listCallRooms().map(r => (r && hotCallRooms.has(r.roomCode) ? hotCallRooms.get(r.roomCode) : r));
     const alive = [];
     for (const room of rooms) {
       const activePeers = (room.participants || []).filter(p => p && p.peerId && (now - (Number(p.lastSeenAt) || 0) <= CALL_PEER_TTL_MS));
@@ -302,7 +405,7 @@ function createTanasServer(dataDir = DATA_DIR) {
         const ageMs = now - (Number(room.updatedAt) || 0);
         const maxEmptyMs = room.eventKey ? (7 * 24 * 60 * 60 * 1000) : (room.roomType === 'private' ? 3 * 60 * 1000 : CALL_EMPTY_TTL_MS);
         if (ageMs > maxEmptyMs) {
-          store.deleteCallRoom(room.roomCode);
+          deleteHotRoomState(room.roomCode);
           continue;
         }
       }
@@ -312,9 +415,12 @@ function createTanasServer(dataDir = DATA_DIR) {
           room.hostPeerId = activePeers[0].peerId;
         }
         room.participants = activePeers;
-        store.upsertCallRoom(room);
+        const saved = store.upsertCallRoom(room);
+        hotCallRooms.set(saved.roomCode, saved);
+        alive.push(saved);
+      } else {
+        alive.push(room);
       }
-      alive.push(room);
     }
     return alive;
   }
@@ -350,6 +456,7 @@ function createTanasServer(dataDir = DATA_DIR) {
   }
 
   function broadcastCallEvent(eventName, payload, filterFn = null) {
+    broadcastWsCallEvent(eventName, payload, filterFn);
     const chunk = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
     for (const client of Array.from(callSseClients)) {
       if (filterFn && !filterFn(client)) continue;
@@ -360,6 +467,83 @@ function createTanasServer(dataDir = DATA_DIR) {
         callSseClients.delete(client);
       }
     }
+  }
+
+  function applyRoomMusicCommand(roomCode, peerId, auth, body = {}) {
+    const user = (auth && !auth.banned) ? auth.user : null;
+    const room = getLatestCallRoom(roomCode);
+    if (!room) {
+      return { ok: false, status: 404, error: 'Phòng gọi không tồn tại.' };
+    }
+
+    const callerIsHost = isRoomHostCaller(room, peerId, (auth && !auth.banned) ? auth : null);
+    const action = String(body.action || 'sync').trim();
+    if (action === 'toggle_host_lock' && !callerIsHost) {
+      return { ok: false, status: 403, error: 'Chỉ chủ phòng mới có quyền khóa/mở quyền chỉnh nhạc.' };
+    }
+    if (action !== 'toggle_host_lock' && room.musicState.hostOnlyControl && !callerIsHost) {
+      return { ok: false, status: 403, error: 'Chủ phòng đã bật chế độ chỉ chủ phòng được chỉnh nhạc.' };
+    }
+
+    const now = Date.now();
+    const prev = room.musicState || {};
+    const nextSource = ['youtube', 'mp3', 'ambient'].includes(body.source) ? body.source : (prev.source || 'youtube');
+    const nextTrackId = typeof body.trackId === 'string' ? body.trackId.trim().slice(0, 64) : (prev.trackId || '');
+    const nextTrackUrl = typeof body.trackUrl === 'string' ? sanitizeHttpUrl(body.trackUrl) : (prev.trackUrl || '');
+    const nextTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : (prev.title || '');
+    let nextIsPlaying = typeof body.isPlaying === 'boolean' ? body.isPlaying : Boolean(prev.isPlaying);
+    let nextPos = (body.positionSec !== undefined && body.positionSec !== null && !isNaN(Number(body.positionSec)))
+      ? Math.max(0, Number(body.positionSec))
+      : (prev.isPlaying ? Math.max(0, (Number(prev.positionSec) || 0) + (now - (Number(prev.updatedAtMs) || now)) / 1000) : (Number(prev.positionSec) || 0));
+
+    if (action === 'pause') nextIsPlaying = false;
+    if (action === 'play') nextIsPlaying = true;
+    if (action === 'change') {
+      nextPos = Number(body.positionSec) || 0;
+      nextIsPlaying = body.isPlaying !== false;
+    }
+
+    const updatedMusic = {
+      source: nextSource,
+      trackId: nextTrackId,
+      trackUrl: nextTrackUrl,
+      title: nextTitle,
+      isPlaying: nextIsPlaying,
+      positionSec: Number(nextPos.toFixed(2)),
+      updatedAtMs: now,
+      updatedBy: String(body.displayName || user?.displayName || user?.username || 'Thành viên').slice(0, 60),
+      hostOnlyControl: action === 'toggle_host_lock'
+        ? Boolean(body.hostOnlyControl)
+        : Boolean(prev.hostOnlyControl),
+      seq: (Number(prev.seq) || 0) + 1
+    };
+
+    room.musicState = updatedMusic;
+    room.updatedAt = now;
+    hotCallRooms.set(room.roomCode, room);
+
+    // Flush critical mutations immediately; debounce rapid pause/play/seek disk writes to avoid IO stall
+    if (action === 'change' || action === 'toggle_host_lock') {
+      flushHotRoom(room.roomCode);
+    } else {
+      scheduleHotRoomFlush(room.roomCode, 450);
+    }
+
+    const serialized = serializeCallRoom(room, user ? user.id : '');
+    broadcastCallEvent('music_sync', {
+      roomCode: room.roomCode,
+      action,
+      sourcePeerId: peerId,
+      reqId: typeof body.reqId === 'string' ? body.reqId.slice(0, 64) : undefined,
+      musicState: room.musicState,
+      serverTime: now
+    }, c => c.roomCode === room.roomCode);
+
+    // Only notify lobby on track title changes (never storm GET /api/calls/rooms on seek/pause/play)
+    if (action === 'change') {
+      broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
+    }
+    return { ok: true, status: 200, serverTime: now, room: serialized };
   }
 
   function getCallConfigPayload() {
@@ -1271,6 +1455,7 @@ function createTanasServer(dataDir = DATA_DIR) {
       const roomCode = sanitizeRoomSlug(urlObj.searchParams.get('room') || '', '');
       const peerId = String(urlObj.searchParams.get('peerId') || '').slice(0, 64);
 
+      req.socket?.setNoDelay?.(true);
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
@@ -1368,6 +1553,7 @@ function createTanasServer(dataDir = DATA_DIR) {
 
         // Reuse persisted event room if linked to same schedule event so both peers land in exact same room + serverMode
         let room = eventKey ? store.getCallRoomByEventKey(eventKey) : null;
+        if (room && hotCallRooms.has(room.roomCode)) room = hotCallRooms.get(room.roomCode);
         if (room) {
           if (room.participants.length === 0) {
             room.hostPeerId = peerId;
@@ -1391,6 +1577,7 @@ function createTanasServer(dataDir = DATA_DIR) {
           if (body.title) room.title = String(body.title).trim().slice(0, 120);
           room.updatedAt = now;
           room = store.upsertCallRoom(room);
+          hotCallRooms.set(room.roomCode, room);
         } else {
           const rawCode = body.roomCode ? sanitizeRoomSlug(body.roomCode, 'room') : `call_${crypto.randomBytes(4).toString('hex')}`;
           const miroSlug = eventKey
@@ -1437,6 +1624,7 @@ function createTanasServer(dataDir = DATA_DIR) {
             createdAt: now,
             updatedAt: now
           });
+          hotCallRooms.set(room.roomCode, room);
         }
 
         const serialized = serializeCallRoom(room, user ? user.id : '');
@@ -1463,8 +1651,11 @@ function createTanasServer(dataDir = DATA_DIR) {
         pruneCallRooms(now);
 
         const roomCode = String(body.roomCode || '').trim();
-        let room = roomCode ? store.getCallRoom(roomCode) : null;
-        if (!room && body.eventKey) room = store.getCallRoomByEventKey(String(body.eventKey).trim());
+        let room = roomCode ? getLatestCallRoom(roomCode) : null;
+        if (!room && body.eventKey) {
+          const foundByKey = store.getCallRoomByEventKey(String(body.eventKey).trim());
+          room = foundByKey ? getLatestCallRoom(foundByKey.roomCode) : null;
+        }
         if (!room) {
           return sendJson(res, 404, { ok: false, error: 'Không tìm thấy phòng gọi hoặc phòng đã kết thúc.' });
         }
@@ -1492,6 +1683,7 @@ function createTanasServer(dataDir = DATA_DIR) {
         }
         room.updatedAt = now;
         const saved = store.upsertCallRoom(room);
+        hotCallRooms.set(saved.roomCode, saved);
         const serialized = serializeCallRoom(saved, user ? user.id : '');
         broadcastCallEvent('room_update', { room: serialized, serverTime: now }, c => c.roomCode === saved.roomCode);
         broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
@@ -1506,13 +1698,13 @@ function createTanasServer(dataDir = DATA_DIR) {
         const body = await readBodyJson(req, 16 * 1024);
         const roomCode = String(body.roomCode || '').trim();
         const peerId = String(body.peerId || '').trim();
-        const room = roomCode ? store.getCallRoom(roomCode) : null;
+        const room = getLatestCallRoom(roomCode);
         if (!room) return sendJson(res, 200, { ok: true });
 
         const now = Date.now();
         room.participants = (room.participants || []).filter(p => p.peerId !== peerId);
         if (room.participants.length === 0 && !room.eventKey) {
-          store.deleteCallRoom(room.roomCode);
+          deleteHotRoomState(room.roomCode);
           broadcastCallEvent('room_closed', { roomCode: room.roomCode }, c => c.roomCode === room.roomCode);
           broadcastCallEvent('lobby_update', { deletedRoomCode: room.roomCode, serverTime: now });
           return sendJson(res, 200, { ok: true, deleted: true });
@@ -1523,6 +1715,7 @@ function createTanasServer(dataDir = DATA_DIR) {
         }
         room.updatedAt = now;
         const saved = store.upsertCallRoom(room);
+        hotCallRooms.set(saved.roomCode, saved);
         const serialized = serializeCallRoom(saved);
         broadcastCallEvent('room_update', { room: serialized, serverTime: now }, c => c.roomCode === saved.roomCode);
         broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
@@ -1537,14 +1730,15 @@ function createTanasServer(dataDir = DATA_DIR) {
         const body = await readBodyJson(req, 16 * 1024);
         const roomCode = String(body.roomCode || '').trim();
         const peerId = String(body.peerId || '').trim();
-        const room = roomCode ? store.getCallRoom(roomCode) : null;
+        const room = getLatestCallRoom(roomCode);
         const now = Date.now();
         if (room && peerId) {
           const p = (room.participants || []).find(item => item.peerId === peerId);
           if (p) {
             p.lastSeenAt = now;
             room.updatedAt = now;
-            store.upsertCallRoom(room);
+            hotCallRooms.set(room.roomCode, room);
+            scheduleHotRoomFlush(room.roomCode, 1000);
           }
         }
         return sendJson(res, 200, { ok: true, serverTime: now });
@@ -1563,7 +1757,7 @@ function createTanasServer(dataDir = DATA_DIR) {
         if (!roomCode || !serverMode) {
           return sendJson(res, 400, { ok: false, error: 'Thiếu roomCode hoặc serverMode hợp lệ.' });
         }
-        const room = store.getCallRoom(roomCode);
+        const room = getLatestCallRoom(roomCode);
         if (!room) {
           return sendJson(res, 404, { ok: false, error: 'Không tìm thấy phòng gọi.' });
         }
@@ -1571,6 +1765,7 @@ function createTanasServer(dataDir = DATA_DIR) {
         room.serverMode = serverMode;
         room.updatedAt = now;
         const saved = store.upsertCallRoom(room);
+        hotCallRooms.set(saved.roomCode, saved);
         const serialized = serializeCallRoom(saved, user ? user.id : '');
         const changedBy = String(body.displayName || user?.displayName || user?.username || 'Thành viên').slice(0, 60);
 
@@ -1593,68 +1788,13 @@ function createTanasServer(dataDir = DATA_DIR) {
       try {
         const body = await readBodyJson(req, 32 * 1024);
         const auth = authenticateRequest(req, { skipSeenTouch: true });
-        const user = (auth && !auth.banned) ? auth.user : null;
         const roomCode = String(body.roomCode || '').trim();
         const peerId = String(body.peerId || '').trim();
-        const room = roomCode ? store.getCallRoom(roomCode) : null;
-        if (!room) {
-          return sendJson(res, 404, { ok: false, error: 'Phòng gọi không tồn tại.' });
+        const result = applyRoomMusicCommand(roomCode, peerId, auth, body);
+        if (!result.ok) {
+          return sendJson(res, result.status || 400, { ok: false, error: result.error });
         }
-
-        const callerIsHost = isRoomHostCaller(room, peerId, (auth && !auth.banned) ? auth : null);
-        const action = String(body.action || 'sync').trim();
-        if (action === 'toggle_host_lock' && !callerIsHost) {
-          return sendJson(res, 403, { ok: false, error: 'Chỉ chủ phòng mới có quyền khóa/mở quyền chỉnh nhạc.' });
-        }
-        if (action !== 'toggle_host_lock' && room.musicState.hostOnlyControl && !callerIsHost) {
-          return sendJson(res, 403, { ok: false, error: 'Chủ phòng đã bật chế độ chỉ chủ phòng được chỉnh nhạc.' });
-        }
-
-        const now = Date.now();
-        const prev = room.musicState || {};
-        const nextSource = ['youtube', 'mp3', 'ambient'].includes(body.source) ? body.source : (prev.source || 'youtube');
-        const nextTrackId = typeof body.trackId === 'string' ? body.trackId.trim().slice(0, 64) : (prev.trackId || '');
-        const nextTrackUrl = typeof body.trackUrl === 'string' ? sanitizeHttpUrl(body.trackUrl) : (prev.trackUrl || '');
-        const nextTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : (prev.title || '');
-        let nextIsPlaying = typeof body.isPlaying === 'boolean' ? body.isPlaying : Boolean(prev.isPlaying);
-        let nextPos = (body.positionSec !== undefined && body.positionSec !== null && !isNaN(Number(body.positionSec)))
-          ? Math.max(0, Number(body.positionSec))
-          : (prev.isPlaying ? Math.max(0, (Number(prev.positionSec) || 0) + (now - (Number(prev.updatedAtMs) || now)) / 1000) : (Number(prev.positionSec) || 0));
-
-        if (action === 'pause') nextIsPlaying = false;
-        if (action === 'play') nextIsPlaying = true;
-        if (action === 'change') {
-          nextPos = Number(body.positionSec) || 0;
-          nextIsPlaying = body.isPlaying !== false;
-        }
-
-        const updatedMusic = {
-          source: nextSource,
-          trackId: nextTrackId,
-          trackUrl: nextTrackUrl,
-          title: nextTitle,
-          isPlaying: nextIsPlaying,
-          positionSec: Number(nextPos.toFixed(2)),
-          updatedAtMs: now,
-          updatedBy: String(body.displayName || user?.displayName || user?.username || 'Thành viên').slice(0, 60),
-          hostOnlyControl: action === 'toggle_host_lock'
-            ? Boolean(body.hostOnlyControl)
-            : Boolean(prev.hostOnlyControl),
-          seq: (Number(prev.seq) || 0) + 1
-        };
-
-        room.musicState = updatedMusic;
-        room.updatedAt = now;
-        const saved = store.upsertCallRoom(room);
-        const serialized = serializeCallRoom(saved, user ? user.id : '');
-
-        broadcastCallEvent('music_sync', {
-          roomCode: saved.roomCode,
-          musicState: saved.musicState,
-          serverTime: now
-        }, c => c.roomCode === saved.roomCode);
-        broadcastCallEvent('lobby_update', { room: serialized, serverTime: now });
-        return sendJson(res, 200, { ok: true, serverTime: now, room: serialized });
+        return sendJson(res, 200, { ok: true, serverTime: result.serverTime, room: result.room });
       } catch (_) {
         return sendJson(res, 400, { ok: false, error: 'Không đồng bộ được trạng thái nhạc.' });
       }
@@ -1763,13 +1903,169 @@ function createTanasServer(dataDir = DATA_DIR) {
     });
   });
 
+  // Low-latency RFC-6455 WebSocket upgrade for /ws/calls (NTP ping/pong + real-time music/room sync)
+  server.on('upgrade', (req, socket) => {
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || '/', 'http://localhost');
+    } catch (_) {
+      socket.destroy();
+      return;
+    }
+    if (urlObj.pathname !== '/ws/calls') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const wsKey = req.headers['sec-websocket-key'];
+    if (!wsKey || typeof wsKey !== 'string') {
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const acceptKey = crypto
+      .createHash('sha1')
+      .update(`${wsKey.trim()}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+
+    socket.setNoDelay(true);
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${acceptKey}\r\n\r\n`
+    );
+
+    const auth = authenticateRequest(req, { skipSeenTouch: true });
+    const viewerId = (auth && !auth.banned) ? auth.user.id : '';
+    const roomCode = sanitizeRoomSlug(urlObj.searchParams.get('room') || '', '');
+    const peerId = String(urlObj.searchParams.get('peerId') || '').slice(0, 64);
+
+    const clientObj = { socket, roomCode, peerId, userId: viewerId, auth };
+    callWsClients.add(clientObj);
+
+    const room = roomCode ? getLatestCallRoom(roomCode) : null;
+    sendWsJson(clientObj, {
+      type: 'connected',
+      serverTime: Date.now(),
+      room: room ? serializeCallRoom(room, viewerId) : null
+    });
+
+    let rxBuf = Buffer.alloc(0);
+    socket.on('data', (chunk) => {
+      rxBuf = Buffer.concat([rxBuf, chunk]);
+      if (rxBuf.length > 128 * 1024) {
+        socket.destroy();
+        return;
+      }
+
+      while (rxBuf.length >= 2) {
+        const b0 = rxBuf[0];
+        const b1 = rxBuf[1];
+        const opcode = b0 & 0x0f;
+        const masked = Boolean(b1 & 0x80);
+        let payloadLen = b1 & 0x7f;
+        let offset = 2;
+
+        if (payloadLen === 126) {
+          if (rxBuf.length < 4) return;
+          payloadLen = rxBuf.readUInt16BE(2);
+          offset = 4;
+        } else if (payloadLen === 127) {
+          if (rxBuf.length < 10) return;
+          const bigLen = rxBuf.readBigUInt64BE(2);
+          if (bigLen > 65536n) {
+            socket.destroy();
+            return;
+          }
+          payloadLen = Number(bigLen);
+          offset = 10;
+        }
+
+        const totalNeeded = offset + (masked ? 4 : 0) + payloadLen;
+        if (rxBuf.length < totalNeeded) return;
+
+        let payload = rxBuf.subarray(offset + (masked ? 4 : 0), totalNeeded);
+        if (masked) {
+          const maskKey = rxBuf.subarray(offset, offset + 4);
+          const unmasked = Buffer.allocUnsafe(payloadLen);
+          for (let i = 0; i < payloadLen; i++) {
+            unmasked[i] = payload[i] ^ maskKey[i & 3];
+          }
+          payload = unmasked;
+        }
+        rxBuf = rxBuf.subarray(totalNeeded);
+
+        if (opcode === 0x8) {
+          try { socket.write(Buffer.from([0x88, 0x00])); } catch (_) {}
+          socket.end();
+          return;
+        }
+        if (opcode === 0x9) {
+          try { socket.write(Buffer.concat([Buffer.from([0x8a, payload.length]), payload])); } catch (_) {}
+          continue;
+        }
+        if (opcode !== 0x1) continue;
+
+        let msg;
+        try {
+          msg = JSON.parse(payload.toString('utf8'));
+        } catch (_) {
+          continue;
+        }
+        if (!msg || typeof msg !== 'object') continue;
+
+        if (msg.type === 'sync_ping') {
+          sendWsJson(clientObj, {
+            type: 'sync_pong',
+            t0: msg.t0,
+            serverNow: Date.now()
+          });
+        } else if (msg.type === 'music') {
+          const targetRoomCode = String(msg.roomCode || clientObj.roomCode || '').trim();
+          const resObj = applyRoomMusicCommand(targetRoomCode, msg.peerId || clientObj.peerId, clientObj.auth, msg);
+          if (!resObj.ok) {
+            sendWsJson(clientObj, {
+              type: 'music_err',
+              reqId: msg.reqId || '',
+              status: resObj.status || 403,
+              error: resObj.error || 'Không thể cập nhật nhạc.'
+            });
+          } else {
+            sendWsJson(clientObj, {
+              type: 'music_ack',
+              reqId: msg.reqId || '',
+              serverTime: resObj.serverTime,
+              musicState: resObj.room.musicState
+            });
+          }
+        }
+      }
+    });
+
+    const cleanup = () => {
+      callWsClients.delete(clientObj);
+    };
+    socket.on('close', cleanup);
+    socket.on('error', cleanup);
+  });
+
   server._storage = store;
   server.on('close', () => {
+    for (const code of Array.from(hotRoomFlushTimers.keys())) {
+      flushHotRoom(code);
+    }
     for (const c of Array.from(callSseClients)) {
       try { clearInterval(c.hbTimer); } catch (_) {}
       try { c.res.end(); } catch (_) {}
     }
     callSseClients.clear();
+    for (const w of Array.from(callWsClients)) {
+      try { w.socket.destroy(); } catch (_) {}
+    }
+    callWsClients.clear();
   });
   return server;
 }

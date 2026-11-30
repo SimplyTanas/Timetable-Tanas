@@ -60,6 +60,7 @@
       timeoutMs: 3000
     },
     serverOffsetMs: 0,
+    bestRttMs: Infinity,
     isModalOpen: false,
     isMinimized: false,
     createType: 'group',
@@ -74,6 +75,21 @@
     dismissedInviteCodes: new Set(),
     sse: null,
     sseRoomCode: '',
+    ws: null,
+    wsRoomCode: '',
+    wsConnected: false,
+    wsReconnectTimer: null,
+    wsPingTimer: null,
+    wsReqSeq: 0,
+    pendingWsAcks: new Map(),
+    lastOptimisticReqId: '',
+    optimisticPendingCount: 0,
+    optimisticHoldUntil: 0,
+    lobbyRefreshTimer: null,
+    seekScrubTimer: null,
+    lastSeekSentAt: 0,
+    pendingScrubPos: null,
+    isScrubbingSeek: false,
     lobbyPollTimer: null,
     roomHeartbeatTimer: null,
     driftTimer: null,
@@ -97,6 +113,7 @@
     ytCurrentTime: 0,
     ytLastInfoAt: 0,
     ytIsReady: false,
+    ytPlayerState: -1,
     ytListenTimer: null,
     ytVideoId: '',
     mp3PendingSeekSec: null,
@@ -157,8 +174,28 @@
 
   function updateServerOffset(serverTime) {
     const ts = Number(serverTime);
-    if (Number.isFinite(ts) && ts > 1_000_000_000_000) {
-      callState.serverOffsetMs = ts - Date.now();
+    if (!Number.isFinite(ts) || ts <= 1_000_000_000_000) return;
+    const rawOffset = ts - Date.now();
+    // Only let one-way HTTP/SSE timestamps bootstrap before WS NTP calibration (or fix >10s skew)
+    if (callState.bestRttMs === Infinity || Math.abs(rawOffset - callState.serverOffsetMs) > 10000) {
+      callState.serverOffsetMs = rawOffset;
+    }
+  }
+
+  function updateNtpOffset(t0, serverNow, t1 = Date.now()) {
+    const sNow = Number(serverNow);
+    const start = Number(t0);
+    if (!Number.isFinite(sNow) || sNow <= 1_000_000_000_000 || !Number.isFinite(start)) return;
+    const rtt = Math.max(0, t1 - start);
+    const sampleOffset = sNow - (start + rtt / 2);
+    if (callState.bestRttMs === Infinity || rtt <= callState.bestRttMs * 1.4 + 20) {
+      if (callState.bestRttMs === Infinity) {
+        callState.serverOffsetMs = sampleOffset;
+        callState.bestRttMs = rtt;
+      } else {
+        callState.serverOffsetMs = callState.serverOffsetMs * 0.6 + sampleOffset * 0.4;
+        callState.bestRttMs = Math.min(callState.bestRttMs, rtt);
+      }
     }
   }
 
@@ -615,6 +652,7 @@
     const mp3El = $('call-synced-mp3-audio');
     if (mp3El) {
       try { mp3El.pause(); } catch (_) {}
+      mp3El.playbackRate = 1.0;
       mp3El.removeAttribute('src');
       try { mp3El.load(); } catch (_) {}
     }
@@ -626,6 +664,7 @@
     }
     callState.ytVideoId = '';
     callState.ytIsReady = false;
+    callState.ytPlayerState = -1;
     callState.ytDuration = 0;
     callState.ytCurrentTime = 0;
     callState.loadedTrackKey = '';
@@ -640,6 +679,7 @@
 
     callState.ytVideoId = cleanId;
     callState.ytIsReady = false;
+    callState.ytPlayerState = -1;
     callState.ytDuration = 0;
     callState.ytCurrentTime = Math.max(0, Number(startSec) || 0);
 
@@ -676,7 +716,7 @@
     }
   }
 
-  function applyRoomMusicState(music, { forceResync = false } = {}) {
+  function applyRoomMusicState(music, { forceResync = false, action = '' } = {}) {
     if (!music) return;
     if (music.isPlaying && window.StudioModules && typeof window.StudioModules.pauseAllMusic === 'function') {
       try { window.StudioModules.pauseAllMusic(); } catch (_) {}
@@ -692,22 +732,35 @@
       stopAllLocalCallPlayers();
     } else if (source === 'youtube') {
       stopAmbientSynth();
-      if (mp3El && !mp3El.paused) try { mp3El.pause(); } catch (_) {}
+      if (mp3El && !mp3El.paused) {
+        try { mp3El.pause(); mp3El.playbackRate = 1.0; } catch (_) {}
+      }
       const vid = parseYouTubeVideoId(music.trackId || music.trackUrl);
       if (vid && (forceResync || callState.loadedTrackKey !== trackKey || callState.ytVideoId !== vid)) {
         callState.loadedTrackKey = trackKey;
         mountCallYouTubeIframe(vid, targetSec, music.isPlaying);
       } else if (vid) {
-        sendCallYtCommand('seekTo', [targetSec, true]);
-        if (music.isPlaying) {
-          sendCallYtCommand('playVideo', []);
-        } else {
+        const hasFreshYtPos = (Date.now() - callState.ytLastInfoAt) < 5000;
+        const ytDelta = Math.abs((callState.ytCurrentTime || 0) - targetSec);
+        if (!music.isPlaying) {
+          // Pause first for zero-latency stop without triggering YouTube re-buffer flash
           sendCallYtCommand('pauseVideo', []);
+          if (action === 'seek' || (hasFreshYtPos && ytDelta > 1.8)) {
+            sendCallYtCommand('seekTo', [targetSec, true]);
+            callState.ytCurrentTime = targetSec;
+          }
           setTimeout(() => {
-            if (callState.activeRoom?.musicState && !callState.activeRoom.musicState.isPlaying && callState.ytVideoId === vid) {
+            if (callState.activeRoom?.musicState && !callState.activeRoom.musicState.isPlaying && callState.ytVideoId === vid && callState.ytPlayerState !== 2) {
               sendCallYtCommand('pauseVideo', []);
             }
-          }, 160);
+          }, 180);
+        } else {
+          // Skip redundant seekTo on brief pause/resume (<1.4s drift) to avoid buffer stutter
+          if (action === 'seek' || action === 'change' || !hasFreshYtPos || ytDelta > 1.4) {
+            sendCallYtCommand('seekTo', [targetSec, true]);
+            callState.ytCurrentTime = targetSec;
+          }
+          sendCallYtCommand('playVideo', []);
         }
       }
     } else if (source === 'mp3') {
@@ -715,8 +768,10 @@
       const ytBox = $('call-synced-yt-container');
       if (ytBox) ytBox.innerHTML = '';
       callState.ytVideoId = '';
+      callState.ytPlayerState = -1;
 
       if (mp3El && music.trackUrl) {
+        mp3El.playbackRate = 1.0;
         if (callState.loadedTrackKey !== trackKey || mp3El.getAttribute('src') !== music.trackUrl) {
           callState.loadedTrackKey = trackKey;
           callState.mp3PendingSeekSec = targetSec;
@@ -724,7 +779,9 @@
           try { mp3El.load(); } catch (_) {}
         } else {
           if (mp3El.readyState >= 1) {
-            if (forceResync || Math.abs((mp3El.currentTime || 0) - targetSec) > 1.2) {
+            const mp3Delta = Math.abs((mp3El.currentTime || 0) - targetSec);
+            const snapThreshold = (action === 'seek' || action === 'change') ? 0.25 : (music.isPlaying ? 1.5 : 0.8);
+            if (forceResync || mp3Delta > snapThreshold) {
               try { mp3El.currentTime = targetSec; } catch (_) {}
             }
           } else {
@@ -733,16 +790,32 @@
         }
         applyLocalVolumeToPlayers();
         if (music.isPlaying) {
-          mp3El.play().catch(() => {});
+          const playP = mp3El.play();
+          if (playP && typeof playP.catch === 'function') {
+            playP.then(() => {
+              callState.mp3AutoplayBlocked = false;
+            }).catch((err) => {
+              if (err && err.name === 'NotAllowedError') {
+                if (!callState.mp3AutoplayBlocked) {
+                  callState.mp3AutoplayBlocked = true;
+                  showToast('Chạm nhẹ vào bảng nhạc hoặc "Đồng bộ lại" để bật tiếng trên trình duyệt.');
+                }
+              }
+            });
+          }
         } else if (!mp3El.paused) {
+          callState.mp3AutoplayBlocked = false;
           try { mp3El.pause(); } catch (_) {}
         }
       }
     } else if (source === 'ambient') {
-      if (mp3El && !mp3El.paused) try { mp3El.pause(); } catch (_) {}
+      if (mp3El && !mp3El.paused) {
+        try { mp3El.pause(); mp3El.playbackRate = 1.0; } catch (_) {}
+      }
       const ytBox = $('call-synced-yt-container');
       if (ytBox) ytBox.innerHTML = '';
       callState.ytVideoId = '';
+      callState.ytPlayerState = -1;
 
       const preset = AMBIENT_LABELS[music.trackId] ? music.trackId : 'lofi';
       callState.loadedTrackKey = trackKey;
@@ -760,21 +833,42 @@
   }
 
   function checkAndResyncDrift() {
+    const mp3El = $('call-synced-mp3-audio');
     const room = callState.activeRoom;
     const music = room?.musicState;
-    if (!room || !music || !music.isPlaying) return;
-    if (!(music.trackId || music.trackUrl)) return;
+    if (!room || !music || !music.isPlaying || !(music.trackId || music.trackUrl)) {
+      if (mp3El && mp3El.playbackRate !== 1) {
+        try { mp3El.playbackRate = 1.0; } catch (_) {}
+      }
+      return;
+    }
+    if (Date.now() < callState.optimisticHoldUntil || callState.isScrubbingSeek) return;
 
     const targetSec = computeEffectiveTrackPosition(music);
     if (music.source === 'mp3') {
-      const mp3El = $('call-synced-mp3-audio');
-      if (mp3El && mp3El.readyState >= 1 && Math.abs((mp3El.currentTime || 0) - targetSec) > 2.2) {
-        try { mp3El.currentTime = targetSec; } catch (_) {}
+      if (!mp3El || mp3El.readyState < 1 || mp3El.paused) return;
+      const driftSec = targetSec - (mp3El.currentTime || 0);
+      const absDrift = Math.abs(driftSec);
+      if (absDrift > 1.8) {
+        try {
+          mp3El.playbackRate = 1.0;
+          mp3El.currentTime = targetSec;
+        } catch (_) {}
+      } else if (absDrift > 0.25) {
+        const rate = driftSec > 0 ? 1.05 : 0.95;
+        if (Math.abs((mp3El.playbackRate || 1) - rate) > 0.01) {
+          try { mp3El.playbackRate = rate; } catch (_) {}
+        }
+      } else if (mp3El.playbackRate !== 1) {
+        try { mp3El.playbackRate = 1.0; } catch (_) {}
       }
     } else if (music.source === 'youtube' && callState.ytVideoId) {
+      // Only correct YouTube when actively playing (1), never interrupt buffering (3)
+      if (callState.ytPlayerState !== 1) return;
       const recentInfo = (Date.now() - callState.ytLastInfoAt) < 4000;
-      if (recentInfo && Math.abs((callState.ytCurrentTime || 0) - targetSec) > 2.5) {
+      if (recentInfo && Math.abs((callState.ytCurrentTime || 0) - targetSec) > 3.5) {
         sendCallYtCommand('seekTo', [targetSec, true]);
+        callState.ytCurrentTime = targetSec;
       }
     }
   }
@@ -1012,12 +1106,14 @@
       totalSec = callState.ytDuration;
     }
 
-    if (curLabel) curLabel.textContent = music.source === 'ambient' && hasTrack ? '∞' : formatSec(curSec);
+    if (curLabel && !callState.isScrubbingSeek) {
+      curLabel.textContent = music.source === 'ambient' && hasTrack ? '∞' : formatSec(curSec);
+    }
     if (durLabel) durLabel.textContent = totalSec > 0 ? formatSec(totalSec) : (music.source === 'ambient' && hasTrack ? 'Chill' : '--:--');
     if (seekSlider) {
       const maxVal = totalSec > 0 ? Math.max(10, Math.floor(totalSec)) : Math.max(120, Math.floor(curSec) + 30);
       seekSlider.max = String(maxVal);
-      if (document.activeElement !== seekSlider) {
+      if (!callState.isScrubbingSeek && document.activeElement !== seekSlider) {
         const val = Math.min(maxVal, Math.floor(curSec));
         seekSlider.value = String(val);
         const pct = maxVal > 0 ? Math.max(0, Math.min(100, (val / maxVal) * 100)) : 0;
@@ -1031,25 +1127,165 @@
     }
   }
 
+  function handleIncomingMusicSync(musicState, { serverTime = 0, sourcePeerId = '', reqId = '', action = '', force = false } = {}) {
+    if (serverTime) updateServerOffset(serverTime);
+    const room = callState.activeRoom;
+    if (!room || !musicState) return;
+
+    const incomingSeq = Number(musicState.seq) || 0;
+    if (!force && incomingSeq > 0 && incomingSeq <= (Number(callState.lastMusicSeq) || 0)) {
+      return;
+    }
+    if (incomingSeq > 0) {
+      callState.lastMusicSeq = incomingSeq;
+    }
+
+    const isSelfEcho = Boolean(sourcePeerId && sourcePeerId === callState.peerId);
+    if (isSelfEcho) {
+      if (reqId && callState.lastOptimisticReqId && reqId !== callState.lastOptimisticReqId && callState.optimisticPendingCount > 0) {
+        return;
+      }
+      if (!reqId || reqId === callState.lastOptimisticReqId) {
+        callState.optimisticPendingCount = 0;
+      }
+      room.musicState = musicState;
+      if (Date.now() < callState.optimisticHoldUntil) {
+        renderMusicPanelUI();
+        return;
+      }
+    } else {
+      callState.optimisticPendingCount = 0;
+      callState.optimisticHoldUntil = 0;
+    }
+
+    const prevKey = `${room.musicState?.source || ''}:${room.musicState?.trackId || room.musicState?.trackUrl || ''}`;
+    const nextKey = `${musicState.source}:${musicState.trackId || musicState.trackUrl || ''}`;
+    room.musicState = musicState;
+    applyRoomMusicState(musicState, {
+      forceResync: force || (action === 'change' && prevKey !== nextKey),
+      action
+    });
+  }
+
   async function sendRoomMusicUpdate(payload) {
     const room = callState.activeRoom;
     if (!room) return;
+
+    const action = String(payload.action || 'sync').trim();
+    if (action === 'toggle_host_lock' && !isLocalHost()) {
+      showToast('Chỉ chủ phòng mới có quyền khóa/mở quyền chỉnh nhạc.');
+      return;
+    }
+    if (action !== 'toggle_host_lock' && !canControlRoomMusic()) {
+      showToast('Chủ phòng đã bật chế độ chỉ chủ phòng được chỉnh nhạc.');
+      return;
+    }
+
+    const reqId = `m_${++callState.wsReqSeq}_${Date.now().toString(36)}`;
+    const prevMusicState = room.musicState ? { ...room.musicState } : null;
+    const canOptimistic = ['play', 'pause', 'seek', 'change', 'toggle_host_lock'].includes(action) && Boolean(prevMusicState);
+
+    if (canOptimistic) {
+      const estNow = getEstimatedServerNow();
+      const nextSource = ['youtube', 'mp3', 'ambient'].includes(payload.source) ? payload.source : (prevMusicState.source || 'youtube');
+      let nextPos = (payload.positionSec !== undefined && payload.positionSec !== null && !isNaN(Number(payload.positionSec)))
+        ? Math.max(0, Number(payload.positionSec))
+        : computeEffectiveTrackPosition(prevMusicState);
+      let nextIsPlaying = typeof payload.isPlaying === 'boolean' ? payload.isPlaying : Boolean(prevMusicState.isPlaying);
+      if (action === 'pause') nextIsPlaying = false;
+      if (action === 'play') nextIsPlaying = true;
+      if (action === 'change') {
+        nextPos = Number(payload.positionSec) || 0;
+        nextIsPlaying = payload.isPlaying !== false;
+      }
+
+      const optimisticState = {
+        ...prevMusicState,
+        source: nextSource,
+        trackId: typeof payload.trackId === 'string' ? payload.trackId.trim().slice(0, 64) : (prevMusicState.trackId || ''),
+        trackUrl: typeof payload.trackUrl === 'string' ? payload.trackUrl.trim().slice(0, 600) : (prevMusicState.trackUrl || ''),
+        title: typeof payload.title === 'string' ? payload.title.trim().slice(0, 180) : (prevMusicState.title || ''),
+        isPlaying: nextIsPlaying,
+        positionSec: Number(nextPos.toFixed(2)),
+        updatedAtMs: estNow,
+        updatedBy: getPreferredDisplayName(),
+        hostOnlyControl: action === 'toggle_host_lock' ? Boolean(payload.hostOnlyControl) : Boolean(prevMusicState.hostOnlyControl)
+      };
+
+      const prevKey = `${prevMusicState.source || ''}:${prevMusicState.trackId || prevMusicState.trackUrl || ''}`;
+      const nextKey = `${optimisticState.source}:${optimisticState.trackId || optimisticState.trackUrl || ''}`;
+      callState.lastOptimisticReqId = reqId;
+      callState.optimisticPendingCount++;
+      callState.optimisticHoldUntil = Date.now() + 2000;
+      room.musicState = optimisticState;
+      applyRoomMusicState(optimisticState, {
+        forceResync: action === 'change' && prevKey !== nextKey,
+        action
+      });
+    }
+
+    const fullBody = {
+      roomCode: room.roomCode,
+      peerId: callState.peerId,
+      displayName: getPreferredDisplayName(),
+      reqId,
+      ...payload
+    };
+
+    const handleCommandFailure = (err) => {
+      if (canOptimistic) {
+        callState.optimisticPendingCount = Math.max(0, callState.optimisticPendingCount - 1);
+        if (callState.lastOptimisticReqId === reqId && prevMusicState && callState.activeRoom === room) {
+          callState.optimisticHoldUntil = 0;
+          room.musicState = prevMusicState;
+          applyRoomMusicState(prevMusicState, { forceResync: true });
+        }
+      }
+      showToast(err?.message || 'Không thể cập nhật nhạc chung.');
+    };
+
+    if (callState.ws && callState.ws.readyState === WebSocket.OPEN) {
+      try {
+        const resMsg = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            callState.pendingWsAcks.delete(reqId);
+            reject(new Error('WS_ACK_TIMEOUT'));
+          }, 2500);
+          callState.pendingWsAcks.set(reqId, { resolve, reject, timer });
+          callState.ws.send(JSON.stringify({ type: 'music', ...fullBody }));
+        });
+        if (resMsg?.musicState) {
+          handleIncomingMusicSync(resMsg.musicState, {
+            serverTime: resMsg.serverTime,
+            sourcePeerId: callState.peerId,
+            reqId,
+            action
+          });
+        }
+        return;
+      } catch (err) {
+        if (err?.message !== 'WS_ACK_TIMEOUT' && err?.message !== 'ws closed') {
+          handleCommandFailure(err);
+          return;
+        }
+      }
+    }
+
     try {
       const data = await apiJson('/api/calls/rooms/music', {
         method: 'POST',
-        body: JSON.stringify({
-          roomCode: room.roomCode,
-          peerId: callState.peerId,
-          displayName: getPreferredDisplayName(),
-          ...payload
-        })
+        body: JSON.stringify(fullBody)
       });
-      if (data.room) {
-        callState.activeRoom = data.room;
-        applyRoomMusicState(data.room.musicState, { forceResync: payload.action === 'change' });
+      if (data.room?.musicState) {
+        handleIncomingMusicSync(data.room.musicState, {
+          serverTime: data.serverTime,
+          sourcePeerId: callState.peerId,
+          reqId,
+          action
+        });
       }
     } catch (err) {
-      showToast(err.message || 'Không thể cập nhật nhạc chung.');
+      handleCommandFailure(err);
     }
   }
 
@@ -1408,11 +1644,14 @@
     });
 
     es.addEventListener('lobby_update', () => {
-      if (callState.isModalOpen && !callState.activeRoom) {
-        refreshLobby({ silent: true });
-      } else {
-        refreshLobby({ silent: true });
-      }
+      if (callState.activeRoom || !callState.isModalOpen) return;
+      if (callState.lobbyRefreshTimer) clearTimeout(callState.lobbyRefreshTimer);
+      callState.lobbyRefreshTimer = setTimeout(() => {
+        callState.lobbyRefreshTimer = null;
+        if (!callState.activeRoom && callState.isModalOpen) {
+          refreshLobby({ silent: true });
+        }
+      }, 400);
     });
 
     es.addEventListener('incoming_call', (ev) => {
@@ -1448,7 +1687,11 @@
         const d = JSON.parse(ev.data || '{}');
         if (d.serverTime) updateServerOffset(d.serverTime);
         if (d.room && callState.activeRoom && d.room.roomCode === callState.activeRoom.roomCode) {
+          const curMusic = callState.activeRoom.musicState;
           callState.activeRoom = d.room;
+          if (curMusic && (callState.optimisticPendingCount > 0 || (Number(d.room.musicState?.seq) || 0) < (Number(curMusic.seq) || 0))) {
+            callState.activeRoom.musicState = curMusic;
+          }
           renderActiveRoomHeaderAndParticipants();
           renderMusicPanelUI();
         }
@@ -1459,7 +1702,7 @@
       try {
         const d = JSON.parse(ev.data || '{}');
         if (d.serverTime) updateServerOffset(d.serverTime);
-        if (d.room && callState.activeRoom && d.room.roomCode === d.room.roomCode) {
+        if (d.room && callState.activeRoom && d.room.roomCode === callState.activeRoom.roomCode) {
           const prevMode = callState.activeRoom.serverMode;
           callState.activeRoom = d.room;
           syncLinkedTaskCallState(d.room);
@@ -1476,12 +1719,13 @@
     es.addEventListener('music_sync', (ev) => {
       try {
         const d = JSON.parse(ev.data || '{}');
-        if (d.serverTime) updateServerOffset(d.serverTime);
         if (callState.activeRoom && d.roomCode === callState.activeRoom.roomCode && d.musicState) {
-          const prevKey = `${callState.activeRoom.musicState?.source || ''}:${callState.activeRoom.musicState?.trackId || callState.activeRoom.musicState?.trackUrl || ''}`;
-          const nextKey = `${d.musicState.source}:${d.musicState.trackId || d.musicState.trackUrl || ''}`;
-          callState.activeRoom.musicState = d.musicState;
-          applyRoomMusicState(d.musicState, { forceResync: prevKey !== nextKey });
+          handleIncomingMusicSync(d.musicState, {
+            serverTime: d.serverTime,
+            sourcePeerId: d.sourcePeerId || '',
+            reqId: d.reqId || '',
+            action: d.action || ''
+          });
         }
       } catch (_) {}
     });
@@ -1505,6 +1749,176 @@
     }
   }
 
+  function clearWsPendingAcks(reason = 'ws closed') {
+    for (const [reqId, pending] of Array.from(callState.pendingWsAcks.entries())) {
+      clearTimeout(pending.timer);
+      callState.pendingWsAcks.delete(reqId);
+      pending.reject(new Error(reason));
+    }
+  }
+
+  function disconnectCallWS() {
+    if (callState.wsReconnectTimer) {
+      clearTimeout(callState.wsReconnectTimer);
+      callState.wsReconnectTimer = null;
+    }
+    if (callState.wsPingTimer) {
+      clearInterval(callState.wsPingTimer);
+      callState.wsPingTimer = null;
+    }
+    clearWsPendingAcks('ws closed');
+    if (callState.ws) {
+      const sock = callState.ws;
+      callState.ws = null;
+      callState.wsConnected = false;
+      callState.wsRoomCode = '';
+      try { sock.onopen = sock.onmessage = sock.onerror = sock.onclose = null; sock.close(1000, 'leave'); } catch (_) {}
+    }
+  }
+
+  function sendWsSyncPing() {
+    if (!callState.ws || callState.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      callState.ws.send(JSON.stringify({ type: 'sync_ping', t0: Date.now() }));
+    } catch (_) {}
+  }
+
+  function connectCallWS(roomCode) {
+    const targetRoom = String(roomCode || '').trim();
+    if (!targetRoom) {
+      disconnectCallWS();
+      return;
+    }
+    if (callState.ws && callState.wsRoomCode === targetRoom && (callState.ws.readyState === WebSocket.OPEN || callState.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    disconnectCallWS();
+    callState.wsRoomCode = targetRoom;
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/ws/calls?room=${encodeURIComponent(targetRoom)}&peerId=${encodeURIComponent(callState.peerId)}`;
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (_) {
+      return;
+    }
+    callState.ws = ws;
+
+    ws.onopen = () => {
+      if (callState.ws !== ws) return;
+      callState.wsConnected = true;
+      sendWsSyncPing();
+      setTimeout(() => sendWsSyncPing(), 350);
+      setTimeout(() => sendWsSyncPing(), 1000);
+      callState.wsPingTimer = setInterval(sendWsSyncPing, 20000);
+    };
+
+    ws.onmessage = (ev) => {
+      if (callState.ws !== ws) return;
+      try {
+        const msg = JSON.parse(ev.data || '{}');
+        if (msg.type === 'connected') {
+          if (msg.serverTime) updateServerOffset(msg.serverTime);
+          sendWsSyncPing();
+          return;
+        }
+        if (msg.type === 'sync_pong') {
+          updateNtpOffset(msg.t0, msg.serverNow, Date.now());
+          return;
+        }
+        if (msg.type === 'music_ack') {
+          const reqId = String(msg.reqId || '');
+          const pending = callState.pendingWsAcks.get(reqId);
+          if (pending) {
+            clearTimeout(pending.timer);
+            callState.pendingWsAcks.delete(reqId);
+            pending.resolve(msg);
+          }
+          if (msg.musicState) {
+            handleIncomingMusicSync(msg.musicState, {
+              serverTime: msg.serverTime,
+              sourcePeerId: callState.peerId,
+              reqId,
+              action: msg.action || ''
+            });
+          }
+          return;
+        }
+        if (msg.type === 'music_err') {
+          const reqId = String(msg.reqId || '');
+          const pending = callState.pendingWsAcks.get(reqId);
+          const err = new Error(msg.error || 'Không thể cập nhật nhạc chung.');
+          err.status = msg.status || 400;
+          if (pending) {
+            clearTimeout(pending.timer);
+            callState.pendingWsAcks.delete(reqId);
+            pending.reject(err);
+          } else {
+            showToast(err.message);
+          }
+          return;
+        }
+        if (msg.type === 'music_sync') {
+          if (callState.activeRoom && msg.roomCode === callState.activeRoom.roomCode && msg.musicState) {
+            handleIncomingMusicSync(msg.musicState, {
+              serverTime: msg.serverTime,
+              sourcePeerId: msg.sourcePeerId || '',
+              reqId: msg.reqId || '',
+              action: msg.action || ''
+            });
+          }
+          return;
+        }
+        if (msg.type === 'room_update' && msg.room && callState.activeRoom && msg.room.roomCode === callState.activeRoom.roomCode) {
+          if (msg.serverTime) updateServerOffset(msg.serverTime);
+          const curMusic = callState.activeRoom.musicState;
+          callState.activeRoom = msg.room;
+          if (curMusic && (callState.optimisticPendingCount > 0 || (Number(msg.room.musicState?.seq) || 0) < (Number(curMusic.seq) || 0))) {
+            callState.activeRoom.musicState = curMusic;
+          }
+          renderActiveRoomHeaderAndParticipants();
+          renderMusicPanelUI();
+          return;
+        }
+        if (msg.type === 'server_switch' && msg.room && callState.activeRoom && msg.room.roomCode === callState.activeRoom.roomCode) {
+          if (msg.serverTime) updateServerOffset(msg.serverTime);
+          const prevMode = callState.activeRoom.serverMode;
+          callState.activeRoom = msg.room;
+          syncLinkedTaskCallState(msg.room);
+          if (prevMode !== msg.room.serverMode || callState.activeMiroServer !== msg.room.serverMode) {
+            loadRoomIntoMiroTalkFrame(msg.room, { forceProbe: msg.room.serverMode === 'self', skipFallbackSync: true });
+            showToast(`${msg.changedBy || 'Thành viên'} đã chuyển máy chủ Call sang ${msg.room.serverMode === 'fallback' ? 'Dự phòng (p2p.mirotalk.com)' : 'Tự host'}`);
+          } else {
+            renderServerControls(false);
+          }
+          return;
+        }
+        if (msg.type === 'room_closed' && callState.activeRoom && msg.roomCode === callState.activeRoom.roomCode) {
+          showToast('Phòng Call đã kết thúc.');
+          cleanupActiveRoomLocalState();
+        }
+      } catch (_) {}
+    };
+
+    ws.onclose = () => {
+      if (callState.ws !== ws) return;
+      callState.wsConnected = false;
+      if (callState.wsPingTimer) { clearInterval(callState.wsPingTimer); callState.wsPingTimer = null; }
+      clearWsPendingAcks('ws closed');
+      callState.ws = null;
+      if (callState.activeRoom && callState.activeRoom.roomCode === targetRoom) {
+        callState.wsReconnectTimer = setTimeout(() => {
+          if (callState.activeRoom && callState.activeRoom.roomCode === targetRoom) {
+            connectCallWS(targetRoom);
+          }
+        }, 1200);
+      }
+    };
+
+    ws.onerror = () => {};
+  }
+
   function startRoomTimers() {
     stopRoomTimers();
     callState.roomHeartbeatTimer = setInterval(() => {
@@ -1515,7 +1929,7 @@
       }).catch(() => {});
     }, 15000);
 
-    callState.driftTimer = setInterval(checkAndResyncDrift, 4000);
+    callState.driftTimer = setInterval(checkAndResyncDrift, 2500);
     callState.uiTickTimer = setInterval(() => {
       if (callState.activeRoom) renderMusicPanelUI();
     }, 1000);
@@ -1532,6 +1946,11 @@
     callState.activeRoom = room;
     callState.isModalOpen = true;
     callState.isMinimized = false;
+    callState.lastMusicSeq = Number(room.musicState?.seq) || 0;
+    callState.optimisticPendingCount = 0;
+    callState.optimisticHoldUntil = 0;
+    callState.lastOptimisticReqId = '';
+    callState.isScrubbingSeek = false;
     callState.dismissedInviteCodes.add(room.roomCode);
 
     saveDisplayName(getPreferredDisplayName());
@@ -1542,6 +1961,7 @@
     renderMusicPanelUI();
 
     connectCallSSE(room.roomCode);
+    connectCallWS(room.roomCode);
     startRoomTimers();
     if (window.StudioModules?.refreshCallSyncBanner) {
       window.StudioModules.refreshCallSyncBanner(true);
@@ -1561,6 +1981,14 @@
     callState.probeSeq++;
     callState.activeRoom = null;
     callState.isMinimized = false;
+    callState.lastMusicSeq = 0;
+    callState.optimisticPendingCount = 0;
+    callState.optimisticHoldUntil = 0;
+    callState.lastOptimisticReqId = '';
+    callState.isScrubbingSeek = false;
+    callState.pendingScrubPos = null;
+    if (callState.seekScrubTimer) { clearTimeout(callState.seekScrubTimer); callState.seekScrubTimer = null; }
+    disconnectCallWS();
     stopRoomTimers();
     stopAllLocalCallPlayers();
 
@@ -2001,12 +2429,45 @@
       showToast('Đã đồng bộ lại đúng giây với phòng!');
     });
 
-    $('call-music-seek')?.addEventListener('input', (e) => {
+    const seekSlider = $('call-music-seek');
+    seekSlider?.addEventListener('pointerdown', () => { callState.isScrubbingSeek = true; });
+    seekSlider?.addEventListener('blur', () => { callState.isScrubbingSeek = false; });
+    seekSlider?.addEventListener('input', (e) => {
+      const val = Math.max(0, Number(e.target.value) || 0);
+      const maxVal = Number(seekSlider.max) || 120;
+      const pct = maxVal > 0 ? Math.max(0, Math.min(100, (val / maxVal) * 100)) : 0;
+      seekSlider.style.setProperty('--seek-pct', `${pct.toFixed(1)}%`);
       const curLabel = $('call-music-time-cur');
-      if (curLabel) curLabel.textContent = formatSec(Number(e.target.value) || 0);
+      if (curLabel) curLabel.textContent = formatSec(val);
+
+      callState.isScrubbingSeek = true;
+      callState.pendingScrubPos = val;
+      const now = Date.now();
+      const elapsed = now - callState.lastSeekSentAt;
+      if (!callState.seekScrubTimer) {
+        if (elapsed >= 180) {
+          callState.lastSeekSentAt = now;
+          sendRoomMusicUpdate({ action: 'seek', positionSec: val });
+        } else {
+          callState.seekScrubTimer = setTimeout(() => {
+            callState.seekScrubTimer = null;
+            if (callState.pendingScrubPos !== null && callState.isScrubbingSeek) {
+              callState.lastSeekSentAt = Date.now();
+              sendRoomMusicUpdate({ action: 'seek', positionSec: callState.pendingScrubPos });
+            }
+          }, 180 - elapsed);
+        }
+      }
     });
-    $('call-music-seek')?.addEventListener('change', (e) => {
+    seekSlider?.addEventListener('change', (e) => {
+      if (callState.seekScrubTimer) {
+        clearTimeout(callState.seekScrubTimer);
+        callState.seekScrubTimer = null;
+      }
+      callState.isScrubbingSeek = false;
+      callState.pendingScrubPos = null;
       const pos = Math.max(0, Number(e.target.value) || 0);
+      callState.lastSeekSentAt = Date.now();
       sendRoomMusicUpdate({ action: 'seek', positionSec: pos });
     });
     $('btn-call-music-back10')?.addEventListener('click', () => {
@@ -2160,26 +2621,43 @@
       });
     });
 
+    // Unlock MP3 audio seamlessly on next tap if browser blocked autoplay
+    $('modal-call')?.addEventListener('pointerdown', () => {
+      if (callState.mp3AutoplayBlocked && callState.activeRoom?.musicState?.isPlaying && callState.activeRoom.musicState.source === 'mp3') {
+        callState.mp3AutoplayBlocked = false;
+        applyRoomMusicState(callState.activeRoom.musicState, { forceResync: true });
+      }
+    });
+
     // Sync MP3 duration / pending seek cleanly
     const mp3El = $('call-synced-mp3-audio');
     if (mp3El) {
       mp3El.addEventListener('loadedmetadata', () => {
         if (callState.mp3PendingSeekSec !== null && Number.isFinite(callState.mp3PendingSeekSec)) {
-          try { mp3El.currentTime = callState.mp3PendingSeekSec; } catch (_) {}
+          const roomMusic = callState.activeRoom?.musicState;
+          const liveTarget = (roomMusic && roomMusic.source === 'mp3' && roomMusic.isPlaying)
+            ? computeEffectiveTrackPosition(roomMusic)
+            : callState.mp3PendingSeekSec;
+          try { mp3El.currentTime = Math.max(0, liveTarget); } catch (_) {}
           callState.mp3PendingSeekSec = null;
         }
         renderMusicPanelUI();
       });
     }
 
-    // YouTube iframe telemetry for accurate position & duration
+    // YouTube iframe telemetry for accurate position, duration & playerState
     window.addEventListener('message', (event) => {
       if (event.origin !== 'https://www.youtube.com') return;
       const ytFrame = $('call-yt-embed-frame');
       if (!ytFrame || event.source !== ytFrame.contentWindow) return;
       try {
         const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (msg && msg.event === 'onStateChange' && typeof msg.info === 'number') {
+          callState.ytPlayerState = msg.info;
+          callState.ytLastInfoAt = Date.now();
+        }
         if (msg && msg.event === 'infoDelivery' && msg.info) {
+          const wasReady = callState.ytIsReady;
           callState.ytLastInfoAt = Date.now();
           if (typeof msg.info.duration === 'number' && msg.info.duration > 0) {
             callState.ytDuration = msg.info.duration;
@@ -2187,8 +2665,11 @@
           if (typeof msg.info.currentTime === 'number' && msg.info.currentTime >= 0) {
             callState.ytCurrentTime = msg.info.currentTime;
           }
+          if (typeof msg.info.playerState === 'number') {
+            callState.ytPlayerState = msg.info.playerState;
+          }
           callState.ytIsReady = true;
-          applyLocalVolumeToPlayers();
+          if (!wasReady) applyLocalVolumeToPlayers();
         }
       } catch (_) {}
     });
@@ -2208,6 +2689,8 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         if (callState.activeRoom) {
+          connectCallWS(callState.activeRoom.roomCode);
+          sendWsSyncPing();
           applyRoomMusicState(callState.activeRoom.musicState, { forceResync: true });
         } else {
           refreshLobby({ silent: true });
