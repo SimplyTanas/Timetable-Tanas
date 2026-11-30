@@ -499,7 +499,7 @@ body {
 
 /* Dedicated Lockscreen Clock Area (top ~240px reserved for lock screen clock) */
 .poster-clock-area {
-  height: 240px;
+  height: 290px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -575,7 +575,7 @@ body {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  align-content: start;
+  align-content: stretch;
   overflow: visible;
 }
 
@@ -583,7 +583,15 @@ body {
   padding: 0.45rem 0.55rem;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   overflow: visible;
+}
+
+.poster-canvas.format-mobile .poster-day-card .poster-task-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
 }
 
 .poster-canvas.format-mobile .poster-day-card:last-child:nth-child(odd) {
@@ -613,8 +621,8 @@ body {
 
 .poster-canvas.format-mobile .poster-task-time {
   font-size: 0.62rem;
-  line-height: 1.35;
-  padding: 1.5px 5px;
+  line-height: 1.2;
+  padding: 2px 6px;
 }
 
 /* Desktop Format (16:9) ~ 1280x720px */
@@ -769,18 +777,40 @@ body {
   padding: 1px 0;
 }
 
+.poster-day-count {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
 .poster-task-time {
   display: inline-block;
   background: #fef08a;
   border: 1px solid #eab308;
   border-radius: 5px;
-  padding: 1px 6px 4px 6px;
+  padding: 2px 6px;
   font-weight: 800;
   font-size: 0.65rem;
-  line-height: 1.25;
+  line-height: 1.2;
   white-space: nowrap;
   flex-shrink: 0;
-  margin-top: 1px;
+  margin-top: 2px;
+}
+
+/* html2canvas 1.4.1 renders Google Font 'Mali' baseline ~4px lower than Chromium DOM inside small pill boxes */
+.poster-canvas.for-capture .poster-task-time,
+.poster-canvas.format-mobile.for-capture .poster-task-time {
+  line-height: 1;
+  padding: 0px 6px 8px 6px;
+}
+
+.poster-canvas.for-capture .poster-day-count {
+  line-height: 1;
+  padding: 0px 8px 8px 8px;
 }
 
 .poster-footer {

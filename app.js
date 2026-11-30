@@ -3904,7 +3904,7 @@ function renderPosterBoards(isDark, weekDates = null) {
             <span>${escapeHtml(displayTitle + shortDate)}</span>
             <span class="inline-flex items-center">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
           </span>
-          <span class="poster-day-count" style="display: inline-block; line-height: 1.25; font-size: 0.65rem; font-weight: 800; background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'}; padding: 1px 8px 4px 8px; border-radius: 9999px;">
+          <span class="poster-day-count" style="background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'};">
             ${items.length} việc
           </span>
         </div>
@@ -3925,9 +3925,7 @@ function renderPosterBoards(isDark, weekDates = null) {
               : '';
             return `
             <div class="poster-task-item" style="border-left: 3px solid ${task.priority === 'high' ? '#f43f5e' : (task.priority === 'low' ? '#34d399' : '#fbbf24')};">
-              <span class="poster-task-time">
-                ${task.startTime || '00:00'}-${task.endTime || '00:00'}
-              </span>
+              <span class="poster-task-time">${task.startTime || '00:00'}-${task.endTime || '00:00'}</span>
               ${skIconHtml}${customImgHtml}
               <div style="flex: 1; min-width: 0;">
                 <div class="poster-task-title" style="font-weight: 800; color: ${isDark ? '#f5f5f4' : '#1c1917'}; line-height: 1.42;">
@@ -3955,16 +3953,15 @@ function generatePosterHTML(forCapture = false) {
   const weekStartStr = getWeekStartStr(state.cursorDate);
   const weekDates = getWeekDates(weekStartStr);
   const weekRangeLabel = formatWeekRangeVN(weekStartStr);
-  const weekItems = state.boards.flatMap(b => getTasksForBoardInWeek(b, weekDates));
-  const totalTasks = weekItems.length;
-  const wallpaperBadgeText = `${totalTasks} lịch trình trong tuần`;
+
+  const captureCls = forCapture ? 'for-capture' : '';
 
   if (format === 'mobile') {
     return `
-      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
+      <div class="poster-canvas format-mobile ${isDark ? 'dark-theme' : ''} ${captureCls}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
         
         <!-- Top Decorative Washi Tape -->
-        <div class="washi-tape coral" style="top: -10px;"></div>
+        <div class="washi-tape coral" style="top: -6px;"></div>
 
         <!-- Top Lock Screen Clock Reservation -->
         <div class="poster-clock-area">
@@ -3981,15 +3978,10 @@ function generatePosterHTML(forCapture = false) {
 
         <!-- Schedule Area -->
         <div class="poster-schedule-area">
-          <div class="text-center pb-2.5 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-            <h2 class="poster-title" style="font-size: 1.05rem; font-weight: 900; margin: 0 0 6px 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
+          <div class="text-center pb-2 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
+            <h2 class="poster-title" style="font-size: 1.05rem; font-weight: 900; margin: 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
               Lịch Tuần ${escapeHtml(weekRangeLabel)}
             </h2>
-            <div class="flex items-center justify-center gap-2">
-              <span style="display: inline-block; font-size: 0.68rem; line-height: 1.25; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 2px 10px 5px 10px; border-radius: 9999px;">
-                ${escapeHtml(wallpaperBadgeText)}
-              </span>
-            </div>
           </div>
 
           <!-- Boards Container (2 columns grid for Mon-Sun) -->
@@ -4004,21 +3996,16 @@ function generatePosterHTML(forCapture = false) {
 
   // Desktop or Poster format
   return `
-    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
+    <div class="poster-canvas format-${format} ${isDark ? 'dark-theme' : ''} ${captureCls}" style="${isDark ? 'background-color: #121214; border-color: #f5f5f4;' : `background-color: ${bg}; border-color: #292524;`}">
       
       <!-- Top Decorative Washi Tape -->
-      <div class="washi-tape coral" style="top: -10px;"></div>
+      <div class="washi-tape coral" style="top: -6px;"></div>
 
       <!-- Poster Header -->
       <div class="text-center pb-2.5 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-        <h2 class="poster-title" style="font-size: 1.2rem; font-weight: 900; margin: 0 0 6px 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
+        <h2 class="poster-title" style="font-size: 1.2rem; font-weight: 900; margin: 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
           Lịch Tuần ${escapeHtml(weekRangeLabel)}
         </h2>
-        <div class="flex items-center justify-center gap-2">
-          <span style="display: inline-block; font-size: 0.72rem; line-height: 1.25; font-weight: 800; ${isDark ? 'background: #27272a; color: #facc15; border: 1.5px solid #ca8a04;' : 'background: #fef08a; color: #1c1917; border: 1.5px solid #292524;'} padding: 2px 10px 5px 10px; border-radius: 9999px;">
-            ${escapeHtml(wallpaperBadgeText)}
-          </span>
-        </div>
       </div>
 
       <!-- Boards Container -->
