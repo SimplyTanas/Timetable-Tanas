@@ -4300,6 +4300,165 @@ function suggestStickerForText(text = '', category = '') {
   return findUrl('ira_study_usagi');
 }
 
+function getTasksForWeekItems(anchorDateStr = state.cursorDate || getLocalDateStr()) {
+  const weekDates = getWeekDates(getWeekStartStr(isValidDateStr(anchorDateStr) ? anchorDateStr : getLocalDateStr()));
+  const seen = new Set();
+  const out = [];
+
+  for (const d of weekDates) {
+    for (const item of getTasksForDate(d)) {
+      const key = `${item.task.id}__${item.dateStr}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(item);
+      }
+    }
+  }
+
+  for (const board of state.boards) {
+    if (getBoardDayIndex(board) === null) {
+      for (const item of getTasksForBoardInWeek(board, weekDates)) {
+        const key = `${item.task.id}__${item.dateStr}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(item);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function scoreTaskTextMatch(viewTask, qLower) {
+  if (!qLower) return 1;
+  const title = String(viewTask?.title || '').toLowerCase().trim();
+  const notes = String(viewTask?.notes || '').toLowerCase().trim();
+  const category = String(viewTask?.category || '').toLowerCase().trim();
+
+  if (title === qLower) return 100;
+  if (title.startsWith(qLower)) return 85;
+  if (title.includes(qLower)) return 70;
+  if (notes.includes(qLower)) return 45;
+  if (category.includes(qLower)) return 35;
+
+  const words = qLower.split(/\s+/).filter(w => w.length >= 2);
+  if (words.length > 0) {
+    const haystack = `${title} ${notes} ${category}`;
+    const hits = words.filter(w => haystack.includes(w)).length;
+    if (hits === words.length) return 60;
+    if (hits >= Math.ceil(words.length / 2)) return 20 + hits * 5;
+  }
+  return 0;
+}
+
+function resolveAITaskCandidates(params = {}) {
+  const directId = String(params.taskId || params.id || '').trim();
+  const todayStr = getLocalDateStr();
+  const cursorOrToday = state.cursorDate || todayStr;
+  const weekDates = getWeekDates(getWeekStartStr(cursorOrToday));
+
+  if (directId) {
+    const task = state.tasks.find(t => t.id === directId);
+    if (!task) return [];
+    const board = state.boards.find(b => b.id === task.boardId) || null;
+    const resolvedDate = isValidDateStr(params.date)
+      ? params.date
+      : (isValidDateStr(task.date)
+        ? task.date
+        : (board ? (getDateForBoardInWeek(board, weekDates) || cursorOrToday) : cursorOrToday));
+    const resolved = resolveTaskForDate(task, resolvedDate);
+    return [{
+      task,
+      viewTask: resolved ? resolved.viewTask : task,
+      board,
+      dateStr: resolvedDate,
+      completed: resolved ? resolved.completed : Boolean(task.completed),
+      score: 200
+    }];
+  }
+
+  const wantedBoardQuery = params.board || params.boardId || '';
+  const wantedBoardId = wantedBoardQuery ? resolveBoardIdForQuery(wantedBoardQuery) : null;
+  let candidateItems = [];
+
+  if (isValidDateStr(params.date)) {
+    candidateItems = getTasksForDate(params.date);
+  } else if (wantedBoardQuery) {
+    const board = state.boards.find(b => b.id === wantedBoardId) || null;
+    const boardDate = board ? getDateForBoardInWeek(board, weekDates) : null;
+    if (boardDate) {
+      candidateItems = getTasksForDate(boardDate);
+    } else if (board) {
+      candidateItems = getTasksForBoardInWeek(board, weekDates);
+    }
+  } else {
+    candidateItems = getTasksForWeekItems(cursorOrToday);
+  }
+
+  if (wantedBoardId) {
+    const onBoard = candidateItems.filter(it => (it.viewTask.boardId || it.task.boardId) === wantedBoardId);
+    if (onBoard.length > 0) candidateItems = onBoard;
+  }
+
+  const qLower = String(params.query || params.title || '').toLowerCase().trim();
+  const scored = candidateItems
+    .map(it => ({ ...it, score: scoreTaskTextMatch(it.viewTask, qLower) }))
+    .filter(it => it.score > 0);
+
+  // Fallback across all stored tasks if a single-date task sits outside the current week
+  if (scored.length === 0 && qLower) {
+    for (const task of state.tasks) {
+      if (wantedBoardId && task.boardId !== wantedBoardId) continue;
+      const sc = scoreTaskTextMatch(task, qLower);
+      if (sc > 0) {
+        const board = state.boards.find(b => b.id === task.boardId) || null;
+        const fallbackDate = isValidDateStr(task.date) ? task.date : cursorOrToday;
+        scored.push({
+          task,
+          viewTask: task,
+          board,
+          dateStr: fallbackDate,
+          completed: Boolean(task.completed),
+          score: sc
+        });
+      }
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (params.preferLatest) return (b.task.createdAt || 0) - (a.task.createdAt || 0);
+    return (a.task.createdAt || 0) - (b.task.createdAt || 0);
+  });
+
+  return scored;
+}
+
+function maybeSnapshotRecurringRevision(task, contextDateStr) {
+  if (!task || isValidDateStr(task.date)) return;
+  const contextWeekStart = getWeekStartStr(contextDateStr || getLocalDateStr());
+  const hasEarlierCompletions = task.completedDates
+    && Object.keys(task.completedDates).some(d => task.completedDates[d] && d < contextWeekStart);
+  if (!hasEarlierCompletions) return;
+
+  if (!Array.isArray(task.revisions)) task.revisions = [];
+  const untilDate = addDays(contextWeekStart, -1);
+  if (!task.revisions.some(r => r.untilDate === untilDate)) {
+    task.revisions.push({
+      untilDate,
+      boardId: task.boardId,
+      title: task.title,
+      startTime: task.startTime,
+      endTime: task.endTime,
+      category: task.category,
+      priority: task.priority,
+      notes: task.notes,
+      iconUrl: task.iconUrl,
+      sketchyKey: task.sketchyKey
+    });
+  }
+}
+
 window.ScheduleAPI = {
   getState: () => ({ boards: state.boards, tasks: state.tasks, history: state.history }),
   getViewContext: () => ({
@@ -4309,6 +4468,8 @@ window.ScheduleAPI = {
     today: getLocalDateStr()
   }),
   getTasksForDate: (dateStr = getLocalDateStr(), opts = {}) => getTasksForDate(dateStr, opts),
+  getTasksForWeek: (anchorDate = state.cursorDate || getLocalDateStr()) => getTasksForWeekItems(anchorDate),
+  findTasks: (params = {}) => resolveAITaskCandidates(params),
   setViewMode,
   jumpToDate,
   getExportPayload: () => ({
@@ -4475,25 +4636,188 @@ window.ScheduleAPI = {
     renderAll();
     return { task: newTask, boardTitle: board ? board.title : '', date: targetDate };
   },
-  completeTask: (query, dateStr = null) => {
-    if (!query) return null;
-    const q = String(query).toLowerCase().trim();
-    const targetDate = isValidDateStr(dateStr) ? dateStr : (state.cursorDate || getLocalDateStr());
-    let items = getTasksForDate(targetDate);
-    let matchItem = items.find(it => !it.completed && (it.viewTask.title || '').toLowerCase().includes(q));
+  updateTask: (params = {}) => {
+    const candidates = resolveAITaskCandidates(params);
+    if (!candidates.length) {
+      return { ok: false, error: `Không tìm thấy công việc phù hợp với "${params.query || params.taskId || ''}" để sửa.` };
+    }
+    const target = candidates[0];
+    const task = target.task;
+    const contextDate = target.dateStr || state.cursorDate || getLocalDateStr();
+    maybeSnapshotRecurringRevision(task, contextDate);
 
-    if (!matchItem) {
-      const todayStr = getLocalDateStr();
-      items = getTasksForDate(todayStr);
-      matchItem = items.find(it => !it.completed && (it.viewTask.title || '').toLowerCase().includes(q));
-      if (!matchItem) {
-        const active = getActivePeriodItems();
-        matchItem = active.find(it => !it.completed && (it.viewTask.title || '').toLowerCase().includes(q));
+    const updatedFields = [];
+
+    if (typeof params.title === 'string' && params.title.trim()) {
+      task.title = params.title.trim();
+      updatedFields.push('title');
+    }
+    if (typeof params.appendNotes === 'string' && params.appendNotes.trim()) {
+      const extra = params.appendNotes.trim();
+      task.notes = task.notes ? `${task.notes}\n${extra}` : extra;
+      updatedFields.push('notes');
+    } else if (params.notes !== undefined) {
+      task.notes = String(params.notes || '').trim();
+      updatedFields.push('notes');
+    }
+    if (typeof params.startTime === 'string' && /^\d{1,2}:\d{2}$/.test(params.startTime.trim())) {
+      task.startTime = params.startTime.trim().padStart(5, '0');
+      updatedFields.push('startTime');
+    }
+    if (typeof params.endTime === 'string' && /^\d{1,2}:\d{2}$/.test(params.endTime.trim())) {
+      task.endTime = params.endTime.trim().padStart(5, '0');
+      updatedFields.push('endTime');
+    }
+    if (typeof params.category === 'string' && params.category.trim()) {
+      task.category = sanitizeCategoryLabel(params.category) || params.category.trim();
+      updatedFields.push('category');
+    }
+    if (['high', 'medium', 'low'].includes(params.priority)) {
+      task.priority = params.priority;
+      updatedFields.push('priority');
+    }
+    if (typeof params.youtubeUrl === 'string') {
+      task.youtubeUrl = params.youtubeUrl.trim();
+      updatedFields.push('youtubeUrl');
+    }
+    if (Array.isArray(params.subtasks)) {
+      task.subtasks = params.subtasks.filter(Boolean).map((st, idx) => ({
+        id: `st_${Date.now()}_${idx}`,
+        title: typeof st === 'string' ? st : (st.title || ''),
+        done: Boolean(typeof st === 'object' && st.done)
+      }));
+      updatedFields.push('subtasks');
+    }
+    if (params.newDate || params.newBoard) {
+      const nextDate = isValidDateStr(params.newDate) ? params.newDate : null;
+      let nextBoardId = task.boardId;
+      if (params.newBoard) {
+        nextBoardId = resolveBoardIdForQuery(params.newBoard);
+      } else if (nextDate && hasAnyDayNamedBoard()) {
+        nextBoardId = findBoardForDate(nextDate)?.id || task.boardId;
+      }
+      if (nextBoardId && nextBoardId !== task.boardId) {
+        task.boardId = nextBoardId;
+        updatedFields.push('board');
+      }
+      if (nextDate && isValidDateStr(task.date)) {
+        task.date = nextDate;
+        updatedFields.push('date');
+      } else if (params.newBoard && !nextDate && isValidDateStr(task.date)) {
+        const weekDates = getWeekDates(getWeekStartStr(contextDate));
+        const destBoard = state.boards.find(b => b.id === nextBoardId);
+        const alignedDate = destBoard ? getDateForBoardInWeek(destBoard, weekDates) : null;
+        if (alignedDate) {
+          task.date = alignedDate;
+          updatedFields.push('date');
+        }
       }
     }
+    if (typeof params.repeatWeekly === 'boolean') {
+      if (params.repeatWeekly && isValidDateStr(task.date)) {
+        task.completedDates = task.completed ? { [task.date]: true } : {};
+        task.subtasksDoneByDate = task.subtasksDoneByDate || {};
+        task.effectiveFrom = getWeekStartStr(task.date);
+        task.date = null;
+        task.repeatWeekly = true;
+        task.isHabit = true;
+        updatedFields.push('repeatWeekly');
+      } else if (!params.repeatWeekly && !isValidDateStr(task.date)) {
+        task.completed = Boolean(task.completedDates && task.completedDates[contextDate]);
+        task.date = isValidDateStr(params.newDate) ? params.newDate : contextDate;
+        task.repeatWeekly = false;
+        updatedFields.push('repeatWeekly');
+      }
+    }
+
+    const finalDate = isValidDateStr(task.date) ? task.date : contextDate;
+    if (typeof params.completed === 'boolean') {
+      if (isValidDateStr(task.date)) {
+        task.completed = params.completed;
+      } else {
+        if (!task.completedDates || typeof task.completedDates !== 'object') task.completedDates = {};
+        if (params.completed) task.completedDates[finalDate] = true;
+        else delete task.completedDates[finalDate];
+      }
+      updatedFields.push('completed');
+    }
+
+    const finalBoard = state.boards.find(b => b.id === task.boardId) || null;
+    syncStreakForDate(finalDate);
+    saveData();
+    renderAll();
+
+    return {
+      ok: true,
+      task,
+      boardTitle: finalBoard ? finalBoard.title : '',
+      date: finalDate,
+      updatedFields
+    };
+  },
+  deleteTask: (params = {}) => {
+    const candidates = resolveAITaskCandidates({ ...params, preferLatest: true });
+    if (!candidates.length) {
+      return { ok: false, error: `Không tìm thấy công việc phù hợp với "${params.query || params.taskId || ''}" để xóa.` };
+    }
+    const target = candidates[0];
+    const task = target.task;
+    const targetDate = target.dateStr || state.cursorDate || getLocalDateStr();
+    const isRecurring = !isValidDateStr(task.date);
+    const scope = params.scope || 'auto';
+    const pastCompletionDates = isRecurring && task.completedDates
+      ? Object.keys(task.completedDates).filter(d => task.completedDates[d] && d < targetDate)
+      : [];
+
+    let mode = 'deleted';
+    if (isRecurring && scope === 'single_occurrence') {
+      if (!Array.isArray(task.excludedDates)) task.excludedDates = [];
+      if (!task.excludedDates.includes(targetDate)) task.excludedDates.push(targetDate);
+      if (task.completedDates) delete task.completedDates[targetDate];
+      mode = 'skipped_single';
+    } else if (isRecurring && pastCompletionDates.length > 0 && scope !== 'all') {
+      if (!isValidDateStr(task.endedBefore) || targetDate < task.endedBefore) {
+        task.endedBefore = targetDate;
+      }
+      if (task.completedDates) delete task.completedDates[targetDate];
+      mode = 'ended_recurring';
+    } else {
+      state.tasks = state.tasks.filter(t => t.id !== task.id);
+      mode = 'deleted';
+    }
+
+    const affectedDate = isValidDateStr(task.date) ? task.date : targetDate;
+    syncStreakForDate(affectedDate);
+    saveData();
+    renderAll();
+
+    return {
+      ok: true,
+      mode,
+      deletedTask: {
+        id: task.id,
+        title: target.viewTask.title,
+        startTime: target.viewTask.startTime,
+        endTime: target.viewTask.endTime
+      },
+      boardTitle: target.board ? target.board.title : '',
+      date: targetDate
+    };
+  },
+  completeTask: (queryOrParams, dateStr = null) => {
+    const params = (queryOrParams && typeof queryOrParams === 'object')
+      ? queryOrParams
+      : { query: queryOrParams, date: dateStr };
+    if (!params.query && !params.taskId) return null;
+
+    const wantCompleted = typeof params.completed === 'boolean' ? params.completed : true;
+    const candidates = resolveAITaskCandidates(params);
+    const matchItem = candidates.find(it => Boolean(it.completed) !== wantCompleted) || candidates[0];
     if (!matchItem) return null;
 
-    toggleTaskComplete(matchItem.task.id, matchItem.dateStr);
+    if (Boolean(matchItem.completed) !== wantCompleted) {
+      toggleTaskComplete(matchItem.task.id, matchItem.dateStr);
+    }
     return matchItem.viewTask;
   },
   createBoard: (title, color = '#c084fc') => {

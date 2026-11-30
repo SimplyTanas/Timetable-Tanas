@@ -1536,17 +1536,20 @@
   const AI_TOOLS = [
     {
       name: 'get_schedule',
-      description: 'Lấy thời gian hiện tại, chế độ xem (Ngày/Tuần/Tháng), và danh sách công việc theo ngày cụ thể hoặc ngày đang xem (có cả lịch sử quá khứ).',
+      description: 'Lấy thời gian hiện tại, chế độ xem (Ngày/Tuần/Tháng), và danh sách các công việc kèm ID (`id`), giờ, ghi chú theo cả tuần hoặc theo ngày/bảng cụ thể (có cả lịch sử quá khứ).',
       parameters: {
         type: 'object',
         properties: {
-          date: { type: 'string', description: 'Ngày cần xem định dạng YYYY-MM-DD (tùy chọn, mặc định lấy ngày đang xem hoặc hôm nay).' }
+          scope: { type: 'string', enum: ['week', 'day'], description: '"week" để xem cả tuần đang mở (mặc định khi không truyền ngày), hoặc "day" để xem 1 ngày cụ thể.' },
+          date: { type: 'string', description: 'Ngày cần xem định dạng YYYY-MM-DD (tùy chọn).' },
+          board: { type: 'string', description: 'Tên bảng/thứ cần lọc, ví dụ "Thứ Ba", "hôm nay" (tùy chọn).' },
+          query: { type: 'string', description: 'Từ khóa tìm công việc cụ thể (tùy chọn).' }
         }
       }
     },
     {
       name: 'add_note_or_task',
-      description: 'Thêm một công việc mới hoặc ghi chú nhanh vào thời gian biểu. Dùng khi người dùng muốn ghi chú, thêm lịch học, nhắc việc mới (có thể gắn ngày cụ thể hoặc lặp hàng tuần).',
+      description: 'CHỈ dùng khi tạo một công việc hoặc ghi chú HOÀN TOÀN MỚI. KHÔNG dùng để sửa, thêm ghi chú vào việc đã có, hay xóa việc (hãy dùng update_task hoặc delete_task).',
       parameters: {
         type: 'object',
         properties: {
@@ -1567,13 +1570,56 @@
       }
     },
     {
-      name: 'complete_task',
-      description: 'Đánh dấu một công việc trong thời gian biểu là đã hoàn thành.',
+      name: 'update_task',
+      description: 'Chỉnh sửa công việc ĐÃ CÓ sẵn trong thời gian biểu: thêm/sửa/xóa ghi chú (notes / appendNotes), sửa tiêu đề, đổi giờ (startTime/endTime), chuyển sang ngày hoặc thứ khác (newBoard/newDate), đổi mức ưu tiên, danh mục, link YouTube hoặc trạng thái xong/chưa xong. LUÔN dùng tool này khi người dùng muốn chỉnh sửa hoặc thêm ghi chú cho việc đã tồn tại.',
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Từ khóa hoặc tên công việc cần đánh dấu hoàn thành.' },
-          date: { type: 'string', description: 'Ngày thực hiện YYYY-MM-DD (tùy chọn, mặc định là ngày đang xem hoặc hôm nay).' }
+          taskId: { type: 'string', description: 'ID chính xác của công việc cần sửa (ưu tiên truyền ID lấy từ ngữ cảnh hoặc get_schedule).' },
+          query: { type: 'string', description: 'Tên hoặc từ khóa công việc đang có cần sửa (nếu chưa có taskId).' },
+          board: { type: 'string', description: 'Bảng/thứ hiện tại của công việc cần tìm, ví dụ "Thứ Ba", "hôm nay".' },
+          date: { type: 'string', description: 'Ngày hiện tại YYYY-MM-DD của công việc cần tìm (nếu biết).' },
+          title: { type: 'string', description: 'Tiêu đề mới (chỉ truyền nếu muốn đổi tên).' },
+          notes: { type: 'string', description: 'Nội dung ghi chú mới (truyền "" nếu muốn xóa ghi chú).' },
+          appendNotes: { type: 'string', description: 'Nội dung muốn nối thêm vào ghi chú hiện có mà không ghi đè ghi chú cũ.' },
+          startTime: { type: 'string', description: 'Giờ bắt đầu mới định dạng HH:MM (chỉ truyền nếu muốn đổi giờ).' },
+          endTime: { type: 'string', description: 'Giờ kết thúc mới định dạng HH:MM (chỉ truyền nếu muốn đổi giờ).' },
+          newBoard: { type: 'string', description: 'Tên thứ/bảng mới nếu muốn chuyển lịch sang ngày khác.' },
+          newDate: { type: 'string', description: 'Ngày mới YYYY-MM-DD nếu muốn dời lịch sang ngày khác.' },
+          category: { type: 'string', description: 'Danh mục mới.' },
+          priority: { type: 'string', enum: ['high', 'medium', 'low'], description: 'Mức ưu tiên mới.' },
+          youtubeUrl: { type: 'string', description: 'Link YouTube mới (hoặc "" để bỏ).' },
+          completed: { type: 'boolean', description: 'True để đánh dấu xong, false để bỏ đánh dấu xong.' },
+          repeatWeekly: { type: 'boolean', description: 'Bật/tắt lặp lại hàng tuần.' },
+          subtasks: { type: 'array', items: { type: 'string' }, description: 'Danh sách đầu việc con mới (nếu muốn thay thế).' }
+        }
+      }
+    },
+    {
+      name: 'delete_task',
+      description: 'Xóa một công việc hoặc ghi chú khỏi thời gian biểu. Dùng khi người dùng yêu cầu xóa, bỏ, hủy việc hoặc xóa việc AI vừa thêm (TUYỆT ĐỐI KHÔNG dùng add_note_or_task để xóa).',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'ID chính xác của công việc cần xóa (ưu tiên truyền ID từ danh sách hoặc việc vừa thao tác).' },
+          query: { type: 'string', description: 'Từ khóa/tên công việc cần xóa nếu chưa có taskId.' },
+          board: { type: 'string', description: 'Thứ/bảng chứa công việc cần xóa (ví dụ "Thứ Ba", "hôm nay").' },
+          date: { type: 'string', description: 'Ngày YYYY-MM-DD chứa công việc cần xóa.' },
+          scope: { type: 'string', enum: ['auto', 'single_occurrence', 'from_now', 'all'], description: 'Mặc định "auto" (xóa việc đơn hoặc dừng lịch lặp); "single_occurrence" nếu chỉ bỏ 1 ngày cụ thể của việc lặp; "all" để xóa hẳn.' }
+        }
+      }
+    },
+    {
+      name: 'complete_task',
+      description: 'Đánh dấu hoàn thành (hoặc bỏ đánh dấu hoàn thành) cho một công việc trong thời gian biểu.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Từ khóa hoặc tên công việc cần đánh dấu.' },
+          taskId: { type: 'string', description: 'ID công việc (tùy chọn).' },
+          board: { type: 'string', description: 'Bảng/thứ (tùy chọn).' },
+          date: { type: 'string', description: 'Ngày thực hiện YYYY-MM-DD (tùy chọn, mặc định là ngày đang xem hoặc hôm nay).' },
+          completed: { type: 'boolean', description: 'True để đánh dấu xong (mặc định), false để bỏ xong.' }
         },
         required: ['query']
       }
@@ -1620,6 +1666,7 @@
   let currentInteractionId = null;
   let aiActiveController = null;
   let aiThinkingStatus = '';
+  let lastAIAffectedTask = null;
 
   function loadAIConfig() {
     try {
@@ -1676,23 +1723,74 @@
     }
   }
 
+  function formatTaskForAIContext(it) {
+    return {
+      id: it.task.id,
+      date: it.dateStr,
+      board: it.board ? it.board.title : it.viewTask.boardId,
+      title: it.viewTask.title,
+      startTime: it.viewTask.startTime,
+      endTime: it.viewTask.endTime,
+      completed: Boolean(it.completed),
+      repeatWeekly: !it.task.date,
+      notes: it.viewTask.notes || ''
+    };
+  }
+
+  function recordLastAIAffectedTask(task, boardTitle = '', dateStr = '') {
+    if (!task || !task.id) return;
+    lastAIAffectedTask = {
+      id: task.id,
+      title: task.title || '',
+      boardTitle: boardTitle || '',
+      date: dateStr || task.date || '',
+      startTime: task.startTime || '',
+      endTime: task.endTime || ''
+    };
+  }
+
   function buildSystemInstruction() {
     const timeInfo = window.ScheduleAPI?.getCurrentTimeInfo() || { date: '', weekday: '', time: '' };
     const viewCtx = window.ScheduleAPI?.getViewContext?.() || { viewMode: 'week', cursorDate: timeInfo.date };
     const stateSnap = window.ScheduleAPI?.getState() || { boards: [], tasks: [] };
     const boardSummary = stateSnap.boards.map(b => b.title).join(', ');
+    const weekItems = window.ScheduleAPI?.getTasksForWeek
+      ? window.ScheduleAPI.getTasksForWeek(viewCtx.cursorDate || timeInfo.date)
+      : [];
+    const taskLines = weekItems.slice(0, 55).map(it => {
+      const t = formatTaskForAIContext(it);
+      const tags = [
+        t.repeatWeekly ? 'lặp hàng tuần' : '1 ngày',
+        t.completed ? 'đã xong' : 'chưa xong',
+        t.notes ? `notes="${String(t.notes).slice(0, 80)}"` : ''
+      ].filter(Boolean).join(', ');
+      return `- id="${t.id}" | ${t.board} (${t.date}) | ${t.startTime}-${t.endTime} | "${t.title}" [${tags}]`;
+    });
+
+    const recentStillExists = lastAIAffectedTask
+      && Array.isArray(stateSnap.tasks)
+      && stateSnap.tasks.some(t => t.id === lastAIAffectedTask.id);
+
     return [
       'Bạn là Trợ Lý AI thân thiện, thông minh tích hợp trong ứng dụng Thời Gian Biểu Tanas.',
       `Thời điểm hiện tại: ${timeInfo.weekday}, ngày ${timeInfo.date}, lúc ${timeInfo.time}.`,
       `Người dùng đang xem chế độ: ${viewCtx.viewMode} (mốc ngày: ${viewCtx.cursorDate}).`,
       `Các bảng hiện có: ${boardSummary}.`,
-      'Khả năng của bạn:',
-      '- Trò chuyện, lên kế hoạch học tập/làm việc, xem lại lịch sử quá khứ theo ngày/tuần/tháng.',
-      '- Khi người dùng yêu cầu GHI CHÚ, LÊN LỊCH, THÊM VIỆC hoặc ĐÁNH DẤU XONG: hãy gọi tool `add_note_or_task` hoặc `complete_task` ngay lập tức.',
-      '- Khi người dùng yêu cầu MỞ NHẠC, ĐỔI BÀI / BÀI TIẾP / BÀI TRƯỚC, TẠM DỪNG hoặc PHÁT LINK MP3 / BÀI HÁT TRÊN YOUTUBE: hãy gọi tool `control_music` (`play_ambient` cho nhạc chill offline không quảng cáo, `play_mp3` nếu user đưa link `.mp3`/audio, `play_youtube` với `searchQuery` để tự tìm & phát ngay theo tên bài hát/ca sĩ với giao diện hình vẽ Sketchy, hoặc `next` / `prev` / `pause` / `resume`).',,
-      '- Khi người dùng muốn BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
-      '- Trả lời ngắn gọn, tự nhiên bằng tiếng Việt, không bịa thông tin.'
-    ].join('\n');
+      taskLines.length
+        ? `Danh sách việc tuần đang mở:\n${taskLines.join('\n')}`
+        : 'Tuần đang mở hiện chưa có công việc nào.',
+      recentStillExists
+        ? `Công việc AI vừa thêm/sửa gần nhất: id="${lastAIAffectedTask.id}" ("${lastAIAffectedTask.title}" · ${lastAIAffectedTask.boardTitle} ${lastAIAffectedTask.date} ${lastAIAffectedTask.startTime}-${lastAIAffectedTask.endTime}). Nếu người dùng bảo sửa/xóa "cái vừa thêm" hoặc "cái đó", dùng đúng id này.`
+        : '',
+      'Quy tắc dùng công cụ bắt buộc:',
+      '- TẠO VIỆC MỚI hoàn toàn: gọi `add_note_or_task`.',
+      '- THÊM/SỬA/XÓA GHI CHÚ, ĐỔI TÊN, ĐỔI GIỜ, CHUYỂN NGÀY/THỨ cho một việc ĐÃ CÓ SẴN trong danh sách trên: BẮT BUỘC gọi `update_task` (truyền đúng `taskId` từ danh sách nếu thấy, hoặc `query` + `board`/`date`). TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để tạo thêm thẻ trùng lặp.',
+      '- XÓA / HỦY / BỎ một công việc hoặc ghi chú (bao gồm "xóa cái bạn vừa thêm"): BẮT BUỘC gọi `delete_task` (truyền `taskId` hoặc `query` + `board`/`date`). TUYỆT ĐỐI KHÔNG gọi `add_note_or_task` để xóa.',
+      '- ĐÁNH DẤU XONG / BỎ XONG: gọi `complete_task` hoặc `update_task`.',
+      '- MỞ NHẠC / ĐỔI BÀI / MP3 / YOUTUBE: gọi `control_music` (`play_ambient`, `play_mp3`, `play_youtube` với `searchQuery`, hoặc `next` / `prev` / `pause` / `resume`).',
+      '- BẬT ĐỒNG HỒ TẬP TRUNG / POMODORO: gọi `control_pomodoro`.',
+      '- Trả lời ngắn gọn, trung thực bằng tiếng Việt theo đúng kết quả công cụ trả về (không nói đã xóa/sửa nếu tool chưa chạy thành công).'
+    ].filter(Boolean).join('\n');
   }
 
   async function executeAITool(name, args = {}) {
@@ -1701,46 +1799,114 @@
         const info = window.ScheduleAPI.getCurrentTimeInfo();
         const viewCtx = window.ScheduleAPI.getViewContext ? window.ScheduleAPI.getViewContext() : { viewMode: 'week', cursorDate: info.date };
         const { boards } = window.ScheduleAPI.getState();
-        const targetDate = args.date || viewCtx.cursorDate || info.date;
-        const dayItems = window.ScheduleAPI.getTasksForDate
-          ? window.ScheduleAPI.getTasksForDate(targetDate)
-          : [];
+        const useDayScope = args.scope === 'day' || Boolean(args.date) || Boolean(args.board);
+
+        let rawItems = [];
+        let targetDate = args.date || viewCtx.cursorDate || info.date;
+
+        if (!useDayScope && window.ScheduleAPI.getTasksForWeek) {
+          rawItems = window.ScheduleAPI.getTasksForWeek(targetDate);
+        } else if (args.board && !args.date && window.ScheduleAPI.findTasks) {
+          rawItems = window.ScheduleAPI.findTasks({ board: args.board, query: args.query || '' });
+          if (rawItems.length > 0 && rawItems[0].dateStr) targetDate = rawItems[0].dateStr;
+        } else {
+          rawItems = window.ScheduleAPI.getTasksForDate
+            ? window.ScheduleAPI.getTasksForDate(targetDate)
+            : [];
+        }
+
+        if (args.query && window.ScheduleAPI.findTasks && !args.board) {
+          const filtered = window.ScheduleAPI.findTasks({
+            query: args.query,
+            date: args.date || (useDayScope ? targetDate : null),
+            board: args.board || null
+          });
+          if (filtered.length > 0 || args.query.trim()) rawItems = filtered;
+        }
+
         return {
           ok: true,
           now: info,
           viewContext: viewCtx,
+          scope: useDayScope ? 'day' : 'week',
           targetDate,
           boards: boards.map(b => ({ id: b.id, title: b.title })),
-          tasks: dayItems.map(it => ({
-            id: it.task.id,
-            date: it.dateStr,
-            board: it.board ? it.board.title : it.viewTask.boardId,
-            title: it.viewTask.title,
-            startTime: it.viewTask.startTime,
-            endTime: it.viewTask.endTime,
-            completed: it.completed,
-            repeatWeekly: !it.task.date,
-            notes: it.viewTask.notes || ''
-          }))
+          tasks: rawItems.map(formatTaskForAIContext)
         };
       }
       case 'add_note_or_task': {
         const created = window.ScheduleAPI.createTask(args);
+        recordLastAIAffectedTask(created.task, created.boardTitle, created.date);
         const dateNote = created.task.date ? ` (${created.task.date})` : ' (lặp hàng tuần)';
         return {
           ok: true,
-          actionLabel: `Đã ghi vào ${created.boardTitle}${dateNote}: "${created.task.title}" (${created.task.startTime} - ${created.task.endTime})`,
+          taskId: created.task.id,
+          actionLabel: `Đã ghi vào ${created.boardTitle}${dateNote}: "${created.task.title}" (${created.task.startTime} - ${created.task.endTime}) [id:${created.task.id}]`,
           task: created.task
         };
       }
-      case 'complete_task': {
-        const updated = window.ScheduleAPI.completeTask(args.query, args.date || null);
-        if (!updated) {
-          return { ok: false, error: `Không tìm thấy việc chưa hoàn thành khớp với "${args.query}"` };
+      case 'update_task': {
+        if (!window.ScheduleAPI.updateTask) {
+          return { ok: false, error: 'Chức năng sửa công việc chưa sẵn sàng.' };
         }
+        const res = window.ScheduleAPI.updateTask(args);
+        if (!res || !res.ok) {
+          return { ok: false, error: res?.error || 'Không tìm thấy công việc để cập nhật.' };
+        }
+        recordLastAIAffectedTask(res.task, res.boardTitle, res.date);
+        const dateNote = res.task.date ? ` (${res.task.date})` : ' (lặp hàng tuần)';
         return {
           ok: true,
-          actionLabel: `Đã đánh dấu hoàn thành: "${updated.title}"`,
+          taskId: res.task.id,
+          updatedFields: res.updatedFields,
+          actionLabel: `Đã sửa ở ${res.boardTitle}${dateNote}: "${res.task.title}" (${res.task.startTime} - ${res.task.endTime}) [id:${res.task.id}]`,
+          task: {
+            id: res.task.id,
+            title: res.task.title,
+            boardTitle: res.boardTitle,
+            date: res.date,
+            startTime: res.task.startTime,
+            endTime: res.task.endTime,
+            notes: res.task.notes || ''
+          }
+        };
+      }
+      case 'delete_task': {
+        if (!window.ScheduleAPI.deleteTask) {
+          return { ok: false, error: 'Chức năng xóa công việc chưa sẵn sàng.' };
+        }
+        const effectiveArgs = { ...args };
+        if (!effectiveArgs.taskId && !effectiveArgs.query && lastAIAffectedTask?.id) {
+          effectiveArgs.taskId = lastAIAffectedTask.id;
+        }
+        const res = window.ScheduleAPI.deleteTask(effectiveArgs);
+        if (!res || !res.ok) {
+          return { ok: false, error: res?.error || 'Không tìm thấy công việc để xóa.' };
+        }
+        if (lastAIAffectedTask && lastAIAffectedTask.id === res.deletedTask?.id) {
+          lastAIAffectedTask = null;
+        }
+        const modeTxt = res.mode === 'skipped_single'
+          ? `Đã bỏ riêng ngày ${res.date}`
+          : (res.mode === 'ended_recurring' ? `Đã ngừng lặp từ ${res.date}` : `Đã xóa khỏi ${res.boardTitle || 'sổ'}`);
+        return {
+          ok: true,
+          mode: res.mode,
+          deletedTask: res.deletedTask,
+          actionLabel: `${modeTxt}: "${res.deletedTask.title}" (${res.deletedTask.startTime} - ${res.deletedTask.endTime})`
+        };
+      }
+      case 'complete_task': {
+        const updated = window.ScheduleAPI.completeTask(args);
+        if (!updated) {
+          return { ok: false, error: `Không tìm thấy việc khớp với "${args.query || args.taskId || ''}"` };
+        }
+        const wantCompleted = typeof args.completed === 'boolean' ? args.completed : true;
+        return {
+          ok: true,
+          actionLabel: wantCompleted
+            ? `Đã đánh dấu hoàn thành: "${updated.title}"`
+            : `Đã bỏ đánh dấu hoàn thành: "${updated.title}"`,
           taskTitle: updated.title
         };
       }
@@ -1857,6 +2023,7 @@
           </p>
           <ul class="list-disc pl-4 space-y-0.5 text-stone-600 dark:text-stone-300">
             <li><em>"Ghi giúp mình 20:00 học tiếng Anh hôm nay"</em></li>
+            <li><em>"Sửa ghi chú hoặc xóa việc Tập gym Thứ Ba"</em></li>
             <li><em>"Mở nhạc Lofi chill"</em> hoặc <em>"Bật tiếng mưa rơi"</em></li>
             <li><em>"Mở video YouTube https://..."</em></li>
             <li><em>"Bắt đầu đồng hồ Pomodoro 25 phút"</em></li>
@@ -2062,7 +2229,10 @@
     const contents = [];
     for (const m of chatMessages.slice(-8, -1)) {
       const role = m.role === 'user' ? 'user' : 'model';
-      const txt = String(m.text || '').trim();
+      const actionNote = role === 'model' && Array.isArray(m.actions) && m.actions.length
+        ? `\n[Đã thực hiện: ${m.actions.join(' ; ')}]`
+        : '';
+      const txt = `${String(m.text || '').trim()}${actionNote}`.trim();
       if (!txt) continue;
       if (contents.length === 0 && role !== 'user') continue;
       const prev = contents[contents.length - 1];
@@ -2137,7 +2307,9 @@
       { role: 'system', content: buildSystemInstruction() },
       ...chatMessages.slice(-10, -1).map(m => ({
         role: m.role === 'user' ? 'user' : 'assistant',
-        content: m.text
+        content: m.role !== 'user' && Array.isArray(m.actions) && m.actions.length
+          ? `${m.text}\n[Đã thực hiện: ${m.actions.join(' ; ')}]`
+          : m.text
       })),
       { role: 'user', content: userText }
     ];
@@ -2707,6 +2879,7 @@
       if (aiActiveController) aiActiveController.abort('USER_ABORT');
       chatMessages = [];
       currentInteractionId = null;
+      lastAIAffectedTask = null;
       renderChatMessages();
     });
     document.getElementById('ai-provider')?.addEventListener('change', syncAIProviderUI);
