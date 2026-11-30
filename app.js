@@ -3911,8 +3911,8 @@ function renderPosterBoards(isDark, weekDates = null) {
         <div class="poster-day-header">
           <span class="flex items-center gap-1.5 poster-day-title" style="color: ${isDark ? '#f5f5f4' : '#1c1917'}; font-size: 0.78rem; font-weight: 800;">
             <span style="width: 7px; height: 7px; border-radius: 50%; background-color: ${board.color}; display: inline-block;"></span>
-            <span>${escapeHtml(displayTitle + shortDate)}</span>
-            <span class="inline-flex items-center">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
+            <span class="poster-day-title-text">${escapeHtml(displayTitle + shortDate)}</span>
+            <span class="poster-day-icon inline-flex items-center">${sketchyHtml(boardMeta.key, { size: 13, accent: boardMeta.accent, animate: false })}</span>
           </span>
           <span class="poster-day-count" style="background: ${isDark ? '#27272a' : '#f5f5f4'}; border: 1px solid ${isDark ? '#52525b' : '#d6d3d1'}; color: ${isDark ? '#e4e4e7' : '#292524'};">
             ${items.length} việc
@@ -3937,7 +3937,7 @@ function renderPosterBoards(isDark, weekDates = null) {
             <div class="poster-task-item" style="border-left: 3px solid ${task.priority === 'high' ? '#f43f5e' : (task.priority === 'low' ? '#34d399' : '#fbbf24')};">
               <span class="poster-task-time">${task.startTime || '00:00'}-${task.endTime || '00:00'}</span>
               ${skIconHtml}${customImgHtml}
-              <div style="flex: 1; min-width: 0;">
+              <div class="poster-task-body" style="flex: 1; min-width: 0;">
                 <div class="poster-task-title" style="font-weight: 800; color: ${isDark ? '#f5f5f4' : '#1c1917'}; line-height: 1.42;">
                   ${escapeHtml(task.title)}
                 </div>
@@ -3988,12 +3988,6 @@ function generatePosterHTML(forCapture = false) {
 
         <!-- Schedule Area -->
         <div class="poster-schedule-area">
-          <div class="text-center pb-2 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-            <h2 class="poster-title" style="font-size: 1.05rem; font-weight: 900; margin: 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
-              Lịch Tuần ${escapeHtml(weekRangeLabel)}
-            </h2>
-          </div>
-
           <!-- Boards Container (2 columns grid for Mon-Sun) -->
           <div class="poster-boards-wrap">
             ${renderPosterBoards(isDark, weekDates)}
@@ -4010,13 +4004,6 @@ function generatePosterHTML(forCapture = false) {
       
       <!-- Top Decorative Washi Tape -->
       <div class="washi-tape coral" style="top: -6px;"></div>
-
-      <!-- Poster Header -->
-      <div class="text-center pb-2.5 mb-2.5 border-b-2 border-dashed ${isDark ? 'border-zinc-700' : 'border-stone-800'}">
-        <h2 class="poster-title" style="font-size: 1.2rem; font-weight: 900; margin: 0; line-height: 1.35; color: ${isDark ? '#f5f5f4' : '#1c1917'}; text-transform: uppercase; letter-spacing: -0.4px;">
-          Lịch Tuần ${escapeHtml(weekRangeLabel)}
-        </h2>
-      </div>
 
       <!-- Boards Container -->
       <div class="poster-boards-wrap">
