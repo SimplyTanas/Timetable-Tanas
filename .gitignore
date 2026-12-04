@@ -32,3 +32,7 @@ mcp_config.json
 .vscode/
 .idea/
 node_modules/
+
+# Rust build artifacts & local compiled binary
+rust-server/target/
+bin/
