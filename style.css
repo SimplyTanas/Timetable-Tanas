@@ -1680,12 +1680,15 @@ button:hover .sketchy-hover-wiggle,
 
 .sketchy-spin-slow.is-spinning {
   animation-play-state: running;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .music-deck-stage {
   background-color: var(--bg-paper);
   background-image: radial-gradient(var(--dot-color) 1.15px, transparent 1.15px);
   background-size: 14px 14px;
+  contain: layout style paint;
 }
 
 .music-seek-range {
@@ -1761,15 +1764,37 @@ button:hover .sketchy-hover-wiggle,
 #modal-call.call-minimized {
   display: flex !important;
   position: fixed !important;
-  inset: auto 0 0 auto !important;
-  width: 2px !important;
-  height: 2px !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  z-index: -1 !important;
+  background: transparent !important;
+}
+
+#modal-call.call-minimized .sketchy-spin-slow,
+#modal-call.call-minimized .sketchy-bunny-bob,
+#modal-call.call-minimized .sketchy-twinkle,
+.hidden .sketchy-spin-slow,
+.hidden .sketchy-bunny-bob,
+.hidden .sketchy-twinkle {
+  animation-play-state: paused !important;
+}
+
+body.in-call-modal #app-header,
+body.in-call-modal #mobile-tabs-container {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+#call-synced-yt-wrap.yt-behind-cover {
+  width: 160px !important;
+  height: 90px !important;
   opacity: 0.001 !important;
   pointer-events: none !important;
   overflow: hidden !important;
-  padding: 0 !important;
-  z-index: -1 !important;
-  background: transparent !important;
 }
 
 #btn-open-call-modal.is-in-call {

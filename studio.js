@@ -125,6 +125,8 @@
     return Boolean(enabled && window.CallModule && typeof window.CallModule.isPersonalSyncActive === 'function' && window.CallModule.isPersonalSyncActive());
   }
 
+  let lastCallMirrorPlaylistKey = '';
+
   function applyDeckMirrorFromCall(music, effectiveSec = 0, durationSec = 0) {
     const banner = document.getElementById('music-call-sync-banner');
     if (banner) {
@@ -148,7 +150,11 @@
       currentAmbientPreset = music.trackId || 'lofi';
     }
     updateDeckUI();
-    renderMp3Playlist();
+    const nextPlKey = `${deckState.source}:${deckState.mp3Idx}:${deckState.isPlaying}:${deckState.mp3Tracks.length}`;
+    if (nextPlKey !== lastCallMirrorPlaylistKey) {
+      lastCallMirrorPlaylistKey = nextPlKey;
+      renderMp3Playlist();
+    }
   }
 
   function refreshCallSyncBanner(inCall = false) {
@@ -3049,9 +3055,15 @@
       });
     }
 
-    // YouTube Iframe telemetry listener (controls=0 progress, state, error auto-skip & auto-next)
+    // YouTube Iframe telemetry listener (strictly scoped to personal #yt-player-container iframe)
     window.addEventListener('message', (e) => {
       if (!e.origin || (!e.origin.includes('youtube.com') && !e.origin.includes('youtube-nocookie.com'))) return;
+      if (!deckState.ytHasIframe) return;
+      const callYtIframe = document.getElementById('call-yt-embed-frame');
+      if (callYtIframe && e.source && e.source === callYtIframe.contentWindow) return;
+      const personalYtIframe = document.querySelector('#yt-player-container iframe');
+      if (!personalYtIframe) return;
+      if (e.source && e.source !== personalYtIframe.contentWindow) return;
       let msg;
       try {
         msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;

@@ -606,7 +606,14 @@ function createTanasServer(dataDir = DATA_DIR) {
     const data = JSON.parse(match[1]);
     const contents = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
     const seen = new Set();
-    const regularItems = [];
+    const parseYtDurationSec = (txt) => {
+      const parts = String(txt || '').trim().split(':').map(n => parseInt(n, 10));
+      if (!parts.length || parts.some(n => !Number.isFinite(n) || n < 0)) return 0;
+      return parts.reduce((acc, v) => acc * 60 + v, 0);
+    };
+    const queryWantsLongMix = /\b(playlist|tuyển tập|tuyen tap|liên khúc|lien khuc|nonstop|mix|album|1\s*(?:h|giờ|hour)|2\s*(?:h|giờ|hour))\b/i.test(q);
+    const shortSingleTracks = [];
+    const longOrMixTracks = [];
     const liveArchiveFallback = [];
 
     for (const sec of contents) {
@@ -629,24 +636,29 @@ function createTanasServer(dataDir = DATA_DIR) {
           ? vr.title.runs.map(r => r.text || '').join('').trim()
           : (vr.title?.simpleText || '').trim();
         const channel = vr.ownerText?.runs?.[0]?.text || '';
+        const durationSec = parseYtDurationSec(duration);
         const item = {
           id: vr.videoId,
           title: title || `Video ${vr.videoId}`,
           channel,
           duration,
+          durationSec,
           watchUrl: `https://www.youtube.com/watch?v=${vr.videoId}`
         };
+        const isLongMix = durationSec > 900 || /\b(playlist|tuyển tập|liên khúc|nonstop|full\s*album|mixtape)\b/i.test(item.title);
         if (/\blivestream\b|trực tiếp/i.test(item.title)) {
           liveArchiveFallback.push(item);
+        } else if (!queryWantsLongMix && isLongMix) {
+          longOrMixTracks.push(item);
         } else {
-          regularItems.push(item);
+          shortSingleTracks.push(item);
         }
-        if (regularItems.length >= 12) break;
+        if (shortSingleTracks.length + longOrMixTracks.length >= 16) break;
       }
-      if (regularItems.length >= 12) break;
+      if (shortSingleTracks.length + longOrMixTracks.length >= 16) break;
     }
 
-    const items = regularItems.concat(liveArchiveFallback).slice(0, 12);
+    const items = shortSingleTracks.concat(longOrMixTracks, liveArchiveFallback).slice(0, 12);
     if (items.length > 0) {
       setBoundedCache(ytSearchCache, cacheKey, items, 60);
     }
